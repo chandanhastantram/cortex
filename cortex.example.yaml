@@ -1,0 +1,52 @@
+# Cortex Configuration
+# Full reference: https://github.com/chandanhastantram/cortex
+
+name: Cortex
+persona: >
+  You are Cortex, a helpful personal AI assistant.
+  Be concise, friendly, and proactive. Help the user with tasks,
+  answer questions, write code, and manage their schedule.
+
+gateway:
+  host: 127.0.0.1
+  port: 3100
+  auth_token: ""         # Set for remote access security
+
+model:
+  provider: openai       # openai | anthropic | ollama
+  model: gpt-4o          # Model name
+  api_key: ""            # Or set OPENAI_API_KEY env var
+  temperature: 0.7
+  max_tokens: 4096
+  fallback_models:
+    - anthropic/claude-sonnet-4-20250514
+    - openai/gpt-4o-mini
+
+memory:
+  enabled: true
+  rag_enabled: true      # Search past conversations for context
+  rag_top_k: 5
+  max_context_messages: 50
+
+tasks:
+  enabled: true
+
+# Channels (all optional)
+channels:
+  telegram:
+    enabled: false
+    token: ""            # Or set TELEGRAM_BOT_TOKEN env var
+    dm_policy: pairing   # pairing | allowlist | open
+    allow_from: []
+
+  discord:
+    enabled: false
+    token: ""            # Or set DISCORD_BOT_TOKEN env var
+    dm_policy: pairing
+    allow_from: []
+
+  slack:
+    enabled: false
+    token: ""            # Or set SLACK_BOT_TOKEN env var
+    dm_policy: allowlist
+    allow_from: []
