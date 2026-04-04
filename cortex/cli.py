@@ -601,13 +601,21 @@ async def _run_chat_session(agent, config, task_manager=None):
             if cmd_type == "/pip":
                 if cmd_args.startswith("install "):
                     pkg = cmd_args[8:].strip()
-                    console.print(f"[dim]Installing package:[/] {pkg}")
-                    res = await agent.tools["pip_install"].execute(package=pkg)
+                    upgrade = False
+                    if "--upgrade" in pkg:
+                        pkg = pkg.replace("--upgrade", "").strip()
+                        upgrade = True
+                    console.print(f"[dim]Installing package:[/] {pkg} {'(upgrade)' if upgrade else ''}")
+                    res = await agent.tools["pip_install"].execute(package=pkg, upgrade=upgrade)
+                elif cmd_args.startswith("upgrade "):
+                    pkg = cmd_args[8:].strip()
+                    console.print(f"[dim]Upgrading package:[/] {pkg}")
+                    res = await agent.tools["pip_install"].execute(package=pkg, upgrade=True)
                 elif not cmd_args or cmd_args == "list":
                     console.print("[dim]Listing packages...[/]")
                     res = await agent.tools["pip_list"].execute()
                 else: 
-                    res = f"Error: Command {cmd_args} not supported natively by the pip agent tools."
+                    res = f"Error: Command '{cmd_args}' not recognized.\nUsage: /pip list | /pip install <pkg> | /pip upgrade <pkg>"
             else:
                 if not cmd_args:
                     console.print(f"[dim]Usage: {cmd_type} <command>[/]")
@@ -785,9 +793,35 @@ async def _run_chat_session(agent, config, task_manager=None):
 
         except KeyboardInterrupt:
             console.print("\n[yellow]Interrupted.[/]\n")
+            if full_response:
+                console.print(Panel(
+                    Markdown(full_response),
+                    title="[bold yellow]Cortex (partial)[/bold yellow]",
+                    border_style="yellow",
+                    padding=(1, 2),
+                ))
             continue
         except Exception as e:
-            console.print(f"\n[red]Error: {e}[/]\n")
+            err_str = str(e).lower()
+            is_conn = any(k in err_str for k in ("connection", "network", "timeout", "reset", "eof", "stream"))
+            if is_conn:
+                console.print(
+                    f"\n[bold red]⚠ Connection Error[/] [dim]— the API stream was interrupted.[/]\n"
+                    f"  [dim]Auto-retried up to 2 times. Try:[/]\n"
+                    f"  [yellow]• /retry[/] to resend the same message\n"
+                    f"  [yellow]• /model groq/llama-3.1-8b-instant[/] for a faster/lighter model\n"
+                    f"  [yellow]• Break your request into smaller parts\n[/]"
+                )
+            else:
+                console.print(f"\n[red]Error: {e}[/]\n")
+            # If we got a partial response, show it
+            if full_response:
+                console.print(Panel(
+                    Markdown(full_response),
+                    title="[bold yellow]Cortex (partial response)[/bold yellow]",
+                    border_style="yellow",
+                    padding=(1, 2),
+                ))
             continue
 
 

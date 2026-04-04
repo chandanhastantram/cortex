@@ -93,7 +93,7 @@ class ModelAdapter:
 
     def __init__(self, provider: str, model: str, api_key: str,
                  base_url: str | None = None, temperature: float = 0.7,
-                 max_tokens: int = 4096, fallback_models: list[str] | None = None):
+                 max_tokens: int = 8192, fallback_models: list[str] | None = None):
         self.provider = provider
         self.model = model
         self.api_key = api_key
@@ -160,21 +160,39 @@ class ModelAdapter:
         model_spec = f"{self.provider}/{self.model}"
         provider, model = self._parse_model_spec(model_spec)
 
-        if provider in ("openai", "ollama"):
-            async for chunk in self._stream_openai(model, messages, system, provider, tools):
-                yield chunk
-        elif provider == "anthropic":
-            async for chunk in self._stream_anthropic(model, messages, system, tools):
-                yield chunk
-        elif provider == "groq":
-            async for chunk in self._stream_groq(model, messages, system, tools):
-                yield chunk
-        else:
-            resp = await self.chat(messages, system, tools)
-            if resp.tool_calls:
-                for tc in resp.tool_calls:
-                    yield tc
-            yield resp.content
+        max_retries = 2
+        for attempt in range(max_retries + 1):
+            try:
+                if provider in ("openai", "ollama"):
+                    async for chunk in self._stream_openai(model, messages, system, provider, tools):
+                        yield chunk
+                elif provider == "anthropic":
+                    async for chunk in self._stream_anthropic(model, messages, system, tools):
+                        yield chunk
+                elif provider == "groq":
+                    async for chunk in self._stream_groq(model, messages, system, tools):
+                        yield chunk
+                else:
+                    resp = await self.chat(messages, system, tools)
+                    if resp.tool_calls:
+                        for tc in resp.tool_calls:
+                            yield tc
+                    yield resp.content
+                return  # success — exit retry loop
+            except Exception as e:
+                err_str = str(e).lower()
+                is_connection_err = any(k in err_str for k in (
+                    "connection", "network", "timeout", "reset", "eof",
+                    "remotedisconnected", "remote disconnected", "stream",
+                    "connectionerror", "read error",
+                ))
+                if is_connection_err and attempt < max_retries:
+                    wait = 1.5 ** attempt
+                    log.warning(f"[yellow]Stream connection error (attempt {attempt+1}/{max_retries+1}), retrying in {wait:.1f}s: {e}[/]")
+                    await asyncio.sleep(wait)
+                    continue
+                # Non-retriable or last attempt — re-raise
+                raise
 
     def _parse_model_spec(self, spec: str) -> tuple[str, str]:
         if "/" in spec:
@@ -415,14 +433,24 @@ class ModelAdapter:
             full_messages.append({"role": "system", "content": system})
         full_messages.extend(messages)
 
-        stream = await client.chat.completions.create(
-            model=model,
-            messages=full_messages,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            stream=True,
-        )
+        try:
+            stream = await client.chat.completions.create(
+                model=model,
+                messages=full_messages,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                stream=True,
+            )
 
-        async for chunk in stream:
-            if chunk.choices and chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+            async for chunk in stream:
+                if chunk.choices and chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+                # Gracefully handle stream end signal
+                if chunk.choices and chunk.choices[0].finish_reason in ("stop", "length"):
+                    break
+        except Exception as e:
+            err_str = str(e).lower()
+            # Classify as retriable connection errors
+            if any(k in err_str for k in ("connection", "network", "timeout", "reset", "eof", "stream")):
+                raise ConnectionError(f"Groq stream connection error: {e}") from e
+            raise
