@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chandan-cortex"
-version = "0.1.1"
+version = "0.1.2"
 description = "Your personal AI assistant gateway. Simple. Powerful. Local-first."
 readme = "README.md"
 license = {text = "MIT"}

@@ -30,6 +30,7 @@ from rich import print as rprint
 from cortex import __version__
 
 console = Console()
+from cortex.utils.logger import log
 
 # ── ASCII Art Banner ──────────────────────────────────────────────────────────
 BANNER_ART = r"""
@@ -84,6 +85,10 @@ CHAT_COMMANDS = {
     "/tasks":      "Browse and manage your task list",
     "/pip":        "Run pip directly via agent tool (e.g. /pip install requests)",
     "/shell":      "Run a shell command directly via agent tool (e.g. /shell echo hello)",
+    # Agentic
+    "/run":        "Autonomous goal execution (e.g. /run build a web scraper)",
+    "/goals":      "Show active goals and their progress",
+    "/think":      "Toggle visibility of agent <think> reasoning steps",
 }
 
 
@@ -729,7 +734,89 @@ async def _run_chat_session(agent, config, task_manager=None):
             )
             continue
 
+        # ── Toggle thinking visibility ────────────────────────────────────────
+        elif user_input == "/think":
+            agent.SHOW_THINKING = not agent.SHOW_THINKING
+            state = "[bold green]ON[/]" if agent.SHOW_THINKING else "[dim]OFF[/]"
+            console.print(f"[cyan]Thinking trace:[/] {state}\n")
+            continue
+
+        # ── Show active goals ─────────────────────────────────────────────────
+        elif user_input == "/goals":
+            try:
+                from cortex.agent.planner import GoalPlanner
+                gp = GoalPlanner()
+                goals = gp.list_goals(status="active")
+                if not goals:
+                    console.print("[dim]No active goals. Use /run <goal> to create one.[/]\n")
+                else:
+                    table = Table(show_header=True, header_style="bold cyan", box=None, padding=(0, 2))
+                    table.add_column("ID", style="bold yellow", width=10)
+                    table.add_column("Goal", style="white")
+                    table.add_column("Progress", style="green", width=10)
+                    table.add_column("Next Step", style="dim")
+                    for g in goals:
+                        nxt = g.next_task
+                        table.add_row(g.id, g.title[:50], g.progress, nxt.title[:40] if nxt else "✓ Done")
+                    console.print(Panel(table, title="[bold cyan]Active Goals[/]", border_style="cyan"))
+            except Exception as e:
+                console.print(f"[red]Goals error: {e}[/]")
+            continue
+
+        # ── Autonomous goal execution ─────────────────────────────────────────
+        elif user_input.startswith("/run "):
+            goal_text = user_input[5:].strip()
+            if not goal_text:
+                console.print("[dim]Usage: /run <your goal description>[/]\n")
+                continue
+            console.print(Panel(
+                f"[bold cyan]Autonomous Goal:[/] {goal_text}\n\n"
+                "[dim]The agent will plan, execute, and self-correct autonomously.\n"
+                "Watch the [bold]🧠 Thinking[/bold] and [bold]⚙ Tool[/bold] panels for progress.[/]",
+                border_style="cyan",
+                padding=(1, 2),
+            ))
+            last_user_message = goal_text
+            full_response = ""
+            t0 = time.monotonic()
+            ttft: float | None = None
+            tool_calls_made: list[str] = []
+            try:
+                async for chunk in agent.run_goal(goal_text, conversation_id):
+                    ctype = chunk.get("type")
+                    if ctype == "thinking":
+                        thought = chunk.get("content", "").strip()
+                        if thought and agent.SHOW_THINKING:
+                            console.print(Panel(f"[dim italic]{thought}[/]", title="[bold dim]🧠 Thinking[/]", border_style="dim", padding=(0, 1)))
+                    elif ctype == "token":
+                        full_response += chunk["content"]
+                        if ttft is None:
+                            ttft = time.monotonic() - t0
+                        conversation_id = chunk.get("conversation_id") or conversation_id
+                    elif ctype == "tool_use":
+                        name = chunk.get("name", "")
+                        tool_calls_made.append(name)
+                        args_preview = str(chunk.get("args", {}))[:80]
+                        console.print(f"  [bold magenta]⚙ Tool:[/] [yellow]{name}[/] [dim]{args_preview}[/]")
+                    elif ctype == "tool_result":
+                        is_error = chunk.get("is_error", False)
+                        icon = "[red]✗[/]" if is_error else "[green]✓[/]"
+                        preview = chunk.get("content", "")[:120].replace("\n", " ")
+                        console.print(f"  {icon} [dim]{chunk.get('name')}:[/] {preview}")
+                    elif ctype == "done":
+                        conversation_id = chunk.get("conversation_id") or conversation_id
+                if full_response:
+                    console.print(Panel(Markdown(full_response), title="[bold cyan]Cortex[/]", border_style="bright_blue", padding=(1, 2)))
+                elapsed = round((time.monotonic() - t0) * 1000)
+                console.print(f"  [dim green]✓ Goal completed in {elapsed}ms  |  tools used: {len(tool_calls_made)}[/]\n")
+            except KeyboardInterrupt:
+                console.print("\n[yellow]Goal interrupted.[/]\n")
+            except Exception as e:
+                console.print(f"\n[red]Goal error: {e}[/]\n")
+            continue
+
         # ══ AI Response ══════════════════════════════════════════════════════
+
         last_user_message = user_input
         console.print()
 
@@ -751,7 +838,22 @@ async def _run_chat_session(agent, config, task_manager=None):
             ) as live:
                 first_token = True
                 async for chunk in agent.chat_stream(user_input, conversation_id):
-                    if chunk["type"] == "token":
+                    ctype = chunk.get("type")
+
+                    if ctype == "thinking":
+                        thought = chunk.get("content", "").strip()
+                        if thought and agent.SHOW_THINKING:
+                            if first_token:
+                                live.stop()
+                                first_token = False
+                            console.print(Panel(
+                                f"[dim italic]{thought}[/]",
+                                title="[bold dim]🧠 Thinking[/]",
+                                border_style="dim",
+                                padding=(0, 1),
+                            ))
+
+                    elif ctype == "token":
                         tok = chunk["content"]
                         full_response += tok
                         if first_token:
@@ -759,11 +861,26 @@ async def _run_chat_session(agent, config, task_manager=None):
                             live.stop()
                             first_token = False
                         conversation_id = chunk.get("conversation_id") or conversation_id
-                    elif chunk["type"] == "tool_use":
+
+                    elif ctype == "tool_use":
                         tool_name = chunk.get("name", "unknown")
+                        tool_args = chunk.get("args", {})
                         tool_calls_made.append(tool_name)
-                        console.print(f"\n  [bold magenta]⚙ Tool:[/] [yellow]{tool_name}[/]")
-                    elif chunk["type"] == "done":
+                        if first_token:
+                            live.stop()
+                            first_token = False
+                        args_preview = str(tool_args)[:80] if tool_args else ""
+                        console.print(f"  [bold magenta]⚙ Tool:[/] [yellow]{tool_name}[/] [dim]{args_preview}[/]")
+
+                    elif ctype == "tool_result":
+                        result_text = chunk.get("content", "")
+                        is_error = chunk.get("is_error", False)
+                        name = chunk.get("name", "")
+                        icon = "[red]✗[/]" if is_error else "[green]✓[/]"
+                        preview = result_text[:120].replace("\n", " ")
+                        console.print(f"  {icon} [dim]{name}:[/] {preview}")
+
+                    elif ctype == "done":
                         conversation_id = chunk.get("conversation_id") or conversation_id
 
             elapsed = round((time.monotonic() - t0) * 1000)
@@ -905,8 +1022,27 @@ def chat(config, model, stream):
         async def _boot():
             agent = AgentRuntime(cfg)
             await agent.start()
+
+            # System + web tools
             for tool in get_system_tools() + get_web_tools():
                 agent.register_tool(tool)
+
+            # Code execution sandbox (write → run → observe → fix)
+            try:
+                from cortex.tools.code_exec import get_code_tools
+                for tool in get_code_tools():
+                    agent.register_tool(tool)
+            except Exception as e:
+                log.warning(f"[yellow]Code tools unavailable: {e}[/]")
+
+            # Goal planner tools (plan_goal, complete_step, list_goals)
+            try:
+                from cortex.agent.planner import get_planner_tools
+                for tool in get_planner_tools():
+                    agent.register_tool(tool)
+            except Exception as e:
+                log.warning(f"[yellow]Planner tools unavailable: {e}[/]")
+
             # Task manager for the /tasks TUI
             task_manager = None
             if cfg.tasks.enabled:
@@ -931,11 +1067,13 @@ def chat(config, model, stream):
         agent, task_manager = asyncio.run(_boot())
 
     persona_info = next(
-        (n for n, t in PERSONAS.items() if t == agent.persona), "default"
+        (n for n, t in PERSONAS.items() if t == agent.persona), "custom"
     )
+    tool_names = list(agent.tools.keys())
     console.print(
         f"[bold green]✓[/] Agent ready!  "
-        f"[dim]{len(agent.tools)} tools registered  |  persona: {persona_info}[/]\n"
+        f"[dim]{len(tool_names)} tools  |  persona: {persona_info}  |  thinking: {'on' if agent.SHOW_THINKING else 'off'}[/]\n"
+        f"[dim]  Tools: {', '.join(tool_names[:8])}{'...' if len(tool_names)>8 else ''}[/]\n"
     )
 
     try:
