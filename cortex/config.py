@@ -27,7 +27,7 @@ class ModelConfig(BaseModel):
     api_key: str = ""
     base_url: str | None = None
     temperature: float = 0.7
-    max_tokens: int = 4096
+    max_tokens: int = 8192
     fallback_models: list[str] = Field(default_factory=lambda: [
         "anthropic/claude-sonnet-4-20250514",
         "openai/gpt-4o-mini",
@@ -172,7 +172,7 @@ model:
   model: gpt-4o          # Model name
   api_key: ""            # Or set OPENAI_API_KEY / ANTHROPIC_API_KEY / GROQ_API_KEY env var
   temperature: 0.7
-  max_tokens: 4096
+  max_tokens: 8192
   fallback_models:
     - anthropic/claude-sonnet-4-20250514
     - openai/gpt-4o-mini
