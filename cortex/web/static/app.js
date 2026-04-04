@@ -208,7 +208,7 @@ function appendMessage(role, content, skipAnim = false) {
   el.className = `message ${role}`;
   if (skipAnim) el.style.animation = 'none';
 
-  const avatarContent = role === 'user' ? '👤' : 'C';
+  const avatarContent = role === 'user' ? 'U' : 'C';
 
   el.innerHTML = `
     <div class="avatar">${avatarContent}</div>
@@ -350,8 +350,8 @@ function formatMarkdown(text) {
   html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
 
   // Tool usage line (italics)
-  html = html.replace(/_⚡ Using tool: `(.+?)`_/g,
-    '<em style="font-size:12px;color:var(--ink-muted)">⚡ Using tool: <code>$1</code></em>');
+  html = html.replace(/_ Using tool: `(.+?)`_/g,
+    '<em style="font-size:12px;color:var(--ink-muted)">Using tool: <code>$1</code></em>');
 
   // Headers
   html = html.replace(/^### (.+)$/gm, '<h4>$1</h4>');
@@ -411,7 +411,7 @@ function renderTasks(tasks) {
   if (!tasks || tasks.length === 0) {
     list.innerHTML = `
       <div class="empty-state">
-        <div class="emoji">✅</div>
+        <div class="emoji">[X]</div>
         <p>No tasks yet. Add one above!</p>
       </div>`;
     return;

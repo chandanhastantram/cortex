@@ -1,4 +1,4 @@
-# Cortex 🧠
+# Cortex
 
 **Your personal AI assistant gateway. Simple. Powerful. Local-first.**
 
@@ -9,21 +9,20 @@ Cortex is an enterprise-grade agentic AI system designed for personal use. It co
 
 ---
 
-## ✨ Features
+## Features
 
 - **Ultra-Fast Inference via Groq**: Native support for Groq's LLaMA 3.3 and DeepSeek R1 models out of the box.
-- **💻 Immersive CLI `cortex chat`**: A beautiful, terminal-based REPL experience (similar to Claude Code or Ollama) with real-time streaming, animations, and slash commands.
-- **🛠️ Built-in Agent Tools**: Powerful autonomous tools injected securely into the runtime:
+- **Immersive CLI `cortex chat`**: A beautiful, terminal-based REPL experience (similar to Claude Code or Ollama) with real-time streaming, animations, and slash commands.
+- **Built-in Agent Tools**: Powerful autonomous tools injected securely into the runtime:
   - `pip_install` / `pip_list`: Give the AI the ability to install new Python capabilities dynamically.
   - `shell_exec`: Allow the AI to inspect your file system or run commands.
   - `add_task`: Track your personal built-in `tasks.db` list.
-- **🧠 Persistent Memory**: SQLite-backed conversation history and SQLite-based RAG integration.
-- **🔌 Multi-Channel Gateway**: Hook up Cortex to respond directly in Telegram, Discord, or Slack out of the box.
-- **📉 OpenEnv Ready**: Comes bundled with custom integration code to act as an agent within OpenEnv challenges (e.g. CodeReview challenges).
+- **Persistent Memory**: SQLite-backed conversation history and SQLite-based RAG integration.
+- **Multi-Channel Gateway**: Hook up Cortex to respond directly in Telegram, Discord, or Slack out of the box.
 
 ---
 
-## 📦 Installation
+## Installation
 
 Cortex is now available on PyPI!
 
@@ -37,7 +36,7 @@ pip install chandan-cortex[groq]
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Configure the Gateway
 
@@ -103,7 +102,7 @@ Then visit: `http://localhost:3100`
 
 ---
 
-## 🛠️ Configuration Details
+## Configuration Details
 
 Cortex looks for `cortex.yaml` in `~/.cortex/cortex.yaml`. Here is a minimal example setting Groq as the default:
 
@@ -133,7 +132,7 @@ tasks:
 
 
 
-## 🤝 Contributing
+## Contributing
 
 Contributions are heavily encouraged.
 
@@ -148,6 +147,6 @@ venv\Scripts\Activate
 pip install -e .[all,dev]
 ```
 
-## 📜 License
+## License
 
 MIT License - see `LICENSE` for details.

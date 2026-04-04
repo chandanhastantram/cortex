@@ -133,7 +133,7 @@ class Gateway:
         host = self.config.gateway.host
         port = self.config.gateway.port
 
-        log.info(f"[bold green]Gateway ready[/] at [bold]http://{host}:{port}[/] 🚀")
+        log.info(f"[bold green]Gateway ready[/] at [bold]http://{host}:{port}[/]")
         log.info(f"[dim]Model: {self.config.model.provider}/{self.config.model.model}[/]")
         log.info(f"[dim]Memory: {'enabled' if self.config.memory.enabled else 'disabled'}[/]")
         log.info(f"[dim]Tasks: {'enabled' if self.config.tasks.enabled else 'disabled'}[/]")

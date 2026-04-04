@@ -37,7 +37,7 @@ BANNER_ART = r"""
 
 BANNER = """\
 [bold white on blue]  CORTEX  [/]  [dim]v{}[/]
-[dim]Your personal AI assistant. Simple. Powerful. Local-first. 🧠[/]
+[dim]Your personal AI assistant. Simple. Powerful. Local-first.[/]
 """.format(__version__)
 
 
@@ -48,7 +48,7 @@ def _print_banner():
     for i, line in enumerate(lines):
         color = colors[i % len(colors)]
         console.print(f"[bold {color}]{line}[/]")
-    console.print(f"\n  [dim]v{__version__}[/]  [bold cyan]Personal AI Assistant Gateway[/]  [dim]🧠[/]\n")
+    console.print(f"\n  [dim]v{__version__}[/]  [bold cyan]Personal AI Assistant Gateway[/]\n")
 
 
 # ── Slash commands for chat REPL ──────────────────────────────────────────────
@@ -142,7 +142,7 @@ async def _run_chat_session(agent, config):
 
         # ── Slash command handlers ──────────────────────────────────────────
         if user_input in ("/exit", "/quit"):
-            console.print("\n[bold cyan]Goodbye! 👋[/]\n")
+            console.print("\n[bold cyan]Goodbye![/]\n")
             break
 
         elif user_input == "/new":
@@ -205,7 +205,7 @@ async def _run_chat_session(agent, config):
             msgs = await agent.memory.get_context_messages(conversation_id)
             for m in msgs[-10:]:
                 role_color = "cyan" if m["role"] == "assistant" else "green"
-                label = "🤖 Cortex" if m["role"] == "assistant" else "👤 You"
+                label = "Cortex" if m["role"] == "assistant" else "You"
                 content_preview = str(m.get("content", ""))[:300]
                 console.print(Panel(
                     f"[dim]{content_preview}[/]",
@@ -249,7 +249,7 @@ async def _run_chat_session(agent, config):
                         conversation_id = chunk.get("conversation_id") or conversation_id
                     elif chunk["type"] == "tool_use":
                         tool_name = chunk.get("name", "unknown")
-                        console.print(f"\n[bold magenta]⚡ Using tool:[/] [yellow]{tool_name}[/]")
+                        console.print(f"\n[bold magenta]Using tool:[/] [yellow]{tool_name}[/]")
                     elif chunk["type"] == "done":
                         conversation_id = chunk.get("conversation_id") or conversation_id
                         latency = chunk.get("latency_ms", 0)
@@ -258,7 +258,7 @@ async def _run_chat_session(agent, config):
             elapsed = round((time.monotonic() - start_time) * 1000)
             console.print(Panel(
                 Markdown(full_response) if full_response else "[dim](no response)[/]",
-                title="[bold cyan]🤖 Cortex[/bold cyan]",
+                title="[bold cyan]Cortex[/bold cyan]",
                 border_style="bright_blue",
                 padding=(1, 2),
             ))
@@ -266,7 +266,7 @@ async def _run_chat_session(agent, config):
             # Compact footer with timing
             token_count = len(full_response.split())  # rough estimate
             console.print(
-                f"  [dim]⏱ {elapsed}ms  ~{token_count} words[/dim]\n"
+                f"  [dim]{elapsed}ms  ~{token_count} words[/dim]\n"
             )
 
             # Update totals (actual token counts updated on done)
@@ -284,7 +284,7 @@ async def _run_chat_session(agent, config):
 @click.pass_context
 @click.option('--version', '-v', is_flag=True, help='Show version')
 def main(ctx, version):
-    """Cortex — Personal AI Assistant Gateway 🧠"""
+    """Cortex — Personal AI Assistant Gateway"""
     if version:
         click.echo(f"cortex {__version__}")
         return
@@ -323,7 +323,7 @@ def start(host, port, config):
 @click.option('--model', '-m', default=None, help='Override model (e.g. groq/llama-3.3-70b-versatile)')
 @click.option('--stream', '-s', is_flag=True, default=True, help='Enable streaming (default: on)')
 def chat(config, model, stream):
-    """🚀 Interactive chat session in your terminal."""
+    """Interactive chat session in your terminal."""
     from cortex.config import load_config
     from cortex.agent.runtime import AgentRuntime
     from cortex.tools.system import get_system_tools
@@ -403,33 +403,33 @@ def doctor(config):
     # Config check
     try:
         cfg = load_config(config)
-        checks.append(("Config file", "✅", f"Loaded from {config or DEFAULT_CONFIG_FILE}"))
+        checks.append(("Config file", "[OK]", f"Loaded from {config or DEFAULT_CONFIG_FILE}"))
     except Exception as e:
-        checks.append(("Config file", "❌", str(e)))
+        checks.append(("Config file", "[FAIL]", str(e)))
         cfg = None
 
     # Python version
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     ok = sys.version_info >= (3, 10)
-    checks.append(("Python version", "✅" if ok else "❌", f"{py_ver} {'(ok)' if ok else '(need ≥3.10)'}"))
+    checks.append(("Python version", "[OK]" if ok else "[FAIL]", f"{py_ver} {'(ok)' if ok else '(need ≥3.10)'}"))
 
     # API keys
     if cfg:
         has_key = bool(cfg.model.api_key)
-        checks.append(("API key", "✅" if has_key else "⚠️",
+        checks.append(("API key", "[OK]" if has_key else "[WARN]",
                        "Set" if has_key else "Not set — set OPENAI_API_KEY / ANTHROPIC_API_KEY / GROQ_API_KEY"))
         # Groq specific
         groq_key = os.environ.get("GROQ_API_KEY", "")
-        checks.append(("GROQ_API_KEY", "✅" if groq_key else "⬜",
+        checks.append(("GROQ_API_KEY", "[OK]" if groq_key else "[ ]",
                        "Set" if groq_key else "Not set (optional — needed for groq provider)"))
 
     # Model
     if cfg:
-        checks.append(("Model", "ℹ️", f"{cfg.model.provider}/{cfg.model.model}"))
+        checks.append(("Model", "[INFO]", f"{cfg.model.provider}/{cfg.model.model}"))
 
     # Memory
     if cfg:
-        checks.append(("Memory", "✅" if cfg.memory.enabled else "⚠️",
+        checks.append(("Memory", "[OK]" if cfg.memory.enabled else "[WARN]",
                        f"{'Enabled' if cfg.memory.enabled else 'Disabled'} — {cfg.memory.db_path}"))
 
     # Core dependencies
@@ -445,9 +445,9 @@ def doctor(config):
     for name, module in deps.items():
         try:
             __import__(module)
-            checks.append((f"Package: {name}", "✅", "Installed"))
+            checks.append((f"Package: {name}", "[OK]", "Installed"))
         except ImportError:
-            checks.append((f"Package: {name}", "❌", "Not installed"))
+            checks.append((f"Package: {name}", "[FAIL]", "Not installed"))
 
     # Optional deps
     opt_deps = {
@@ -459,9 +459,9 @@ def doctor(config):
     for name, module in opt_deps.items():
         try:
             __import__(module)
-            checks.append((f"Optional: {name}", "✅", "Available"))
+            checks.append((f"Optional: {name}", "[OK]", "Available"))
         except ImportError:
-            checks.append((f"Optional: {name}", "⬜", "Not installed (optional)"))
+            checks.append((f"Optional: {name}", "[ ]", "Not installed (optional)"))
 
     # Render table
     table = Table(show_header=True, header_style="bold cyan")
@@ -474,22 +474,22 @@ def doctor(config):
 
     console.print(table)
 
-    errors = sum(1 for _, s, _ in checks if "❌" in s)
-    warnings = sum(1 for _, s, _ in checks if "⚠️" in s)
+    errors = sum(1 for _, s, _ in checks if "[FAIL]" in s)
+    warnings = sum(1 for _, s, _ in checks if "[WARN]" in s)
 
     if errors:
         console.print(f"\n[red]Found {errors} error(s). Fix them before starting.[/]")
     elif warnings:
         console.print(f"\n[yellow]Found {warnings} warning(s). Cortex will work but may be limited.[/]")
     else:
-        console.print("\n[green]All checks passed! Run `cortex start` to launch. 🚀[/]")
+        console.print("\n[green]All checks passed! Run `cortex start` to launch.[/]")
 
 
 @main.command()
 @click.option('--config', '-c', default=None, help='Path to config file')
 @click.option('--provider', '-p', default=None, help='Filter by provider (openai, anthropic, groq, ollama)')
 def models(config, provider):
-    """📋 List known models by provider with pricing."""
+    """List known models by provider with pricing."""
     from cortex.agent.models import PRICING
 
     KNOWN_MODELS: dict[str, list[tuple[str, str]]] = {

@@ -51,7 +51,7 @@ class AgentRuntime:
         if self.memory:
             await self.memory.init()
         self._started = True
-        log.info("[bold green]Agent runtime started[/] 🧠")
+        log.info("[bold green]Agent runtime started[/]")
 
     async def stop(self):
         if self.memory:

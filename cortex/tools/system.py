@@ -39,15 +39,15 @@ async def pip_install(package: str, upgrade: bool = False) -> str:
             out = stdout.decode(errors="replace")
             for line in out.splitlines():
                 if "Successfully installed" in line or "already satisfied" in line.lower():
-                    return f"✅ {line.strip()}"
-            return f"✅ pip install {package} succeeded."
+                    return f"[SUCCESS] {line.strip()}"
+            return f"[SUCCESS] pip install {package} succeeded."
         else:
             err = stderr.decode(errors="replace").strip()
-            return f"❌ pip install {package} failed:\n{err[:800]}"
+            return f"[ERROR] pip install {package} failed:\n{err[:800]}"
     except asyncio.TimeoutError:
-        return f"❌ pip install {package} timed out after 120 seconds."
+        return f"[ERROR] pip install {package} timed out after 120 seconds."
     except Exception as e:
-        return f"❌ Exception while installing {package}: {e}"
+        return f"[ERROR] Exception while installing {package}: {e}"
 
 
 async def shell_exec(command: str, timeout: int = 30, cwd: str | None = None) -> str:
@@ -70,7 +70,7 @@ async def shell_exec(command: str, timeout: int = 30, cwd: str | None = None) ->
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         elapsed = round((time.monotonic() - start) * 1000)
         out = stdout.decode(errors="replace").strip()
-        status = "✅" if proc.returncode == 0 else "❌"
+        status = "[SUCCESS]" if proc.returncode == 0 else "[ERROR]"
         header = f"{status} Exit code {proc.returncode} ({elapsed}ms)"
         if out:
             # Truncate very large outputs
@@ -79,9 +79,9 @@ async def shell_exec(command: str, timeout: int = 30, cwd: str | None = None) ->
             return f"{header}\n{out}"
         return header
     except asyncio.TimeoutError:
-        return f"❌ Command timed out after {timeout} seconds: {command}"
+        return f"[ERROR] Command timed out after {timeout} seconds: {command}"
     except Exception as e:
-        return f"❌ Exception running command: {e}"
+        return f"[ERROR] Exception running command: {e}"
 
 
 async def pip_list() -> str:
@@ -98,9 +98,9 @@ async def pip_list() -> str:
         # Return first 50 packages to avoid token explosion
         if len(lines) > 52:
             out = "\n".join(lines[:52]) + f"\n... and {len(lines) - 52} more packages"
-        return f"📦 Installed packages:\n{out}"
+        return f"[Packages]:\n{out}"
     except Exception as e:
-        return f"❌ Could not list packages: {e}"
+        return f"[ERROR] Could not list packages: {e}"
 
 
 def get_system_tools() -> list["Tool"]:

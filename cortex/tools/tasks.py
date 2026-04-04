@@ -40,7 +40,7 @@ class TaskManager:
             CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
         """)
         await self._db.commit()
-        log.info("[green]Task manager initialized[/] ✅")
+        log.info("[green]Task manager initialized[/]")
 
     async def close(self):
         if self._db:

@@ -55,7 +55,7 @@ class TelegramChannel(ChannelPlugin):
 
         async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(
-                "🧠 *Cortex* is online!\n\nSend me a message to get started.",
+                "*Cortex* is online!\n\nSend me a message to get started.",
                 parse_mode="Markdown",
             )
 

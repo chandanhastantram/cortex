@@ -1,6 +1,6 @@
 # Contributing to Cortex
 
-Thanks for considering contributing to Cortex! 🧠
+Thanks for considering contributing to Cortex!
 
 ## Getting Started
 
@@ -63,7 +63,7 @@ cortex/
 
 ## Pull Requests
 
-- AI/vibe-coded PRs welcome! 🤖
+- AI/vibe-coded PRs welcome!
 - Keep PRs focused on one change
 - Add tests for new features
 - Update the README if needed
