@@ -4,96 +4,96 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 
-**Cortex** is a high-performance, local-first AI agent gateway that transforms standard LLMs (via Groq, OpenAI, or Anthropic) into fully autonomous agents. Unlike standard chatbots, Cortex can plan complex goals, execute code, manage your system, and self-correct when things go wrong.
-
----
-
-## 🚀 Key Features (v0.1.2: The Agentic Update)
-
-- **🤖 True Agentic Runtime**: Uses a 10-turn ReAct loop with explicit reasoning traces (`<think>` blocks).
-- **📋 Autonomous Planning**: Automatically breaks complex goals into sub-tasks via a persistent Goal Planner.
-- **💻 Code Sandbox**: Writes, executes, and debugs Python and Shell code in a secure local environment.
-- **⚡ Ultra-fast Inference**: Native support for Groq (500+ tokens/sec) for near-instant agent responses.
-- **🧠 Persistent Memory**: SQLite-backed conversation history with TF-IDF RAG for long-term recall.
-- **🛠️ 12-Tool Suite**: Built-in tools for `pip`, `shell`, `web_search`, `file_io`, and `task_management`.
+**Cortex** is a high-performance, local-first AI agent gateway that transforms standard LLMs into fully autonomous agents. It doesn't just chat; it **plans, executes, and self-corrects** to achieve complex goals across your filesystem and the web.
 
 ---
 
 ## 📦 Installation
 
-Install directly from PyPI:
+Cortex is available as a professional Python package. Install it globally with one command:
+
 ```bash
 pip install chandan-cortex
 ```
 
-Or for the latest development version:
+To upgrade an existing installation to the latest version:
 ```bash
-git clone https://github.com/chandanhastantram/cortex.git
-cd cortex
-pip install -e .
+pip install --upgrade chandan-cortex
 ```
 
 ---
 
-## 🎮 CLI Usage
+## ⚡ Quick Start
 
-Start the interactive agentic REPL:
-```bash
-cortex chat
-```
+1. **Initialize your configuration**:
+   ```bash
+   cortex chat
+   ```
+   *The first run will prompt you to set up your API keys (Groq, OpenAI, or Anthropic) in `~/.cortex/cortex.yaml`.*
 
-### ⚡ New Agentic Commands
+2. **Start chatting with the Agent**:
+   ```bash
+   cortex chat
+   ```
+
+---
+
+## 🎮 Command Reference
+
+Cortex uses "slash commands" to give you granular control over the agent during a session.
+
+### 🤖 Core Commands
+| Command | Detailed Description |
+| :--- | :--- |
+| `/run <goal>` | **Autonomous Mode**: The agent creates a plan using `plan_goal`, executes steps using available tools, and marks them complete. It will not stop until the goal is met or it hits a limit. |
+| `/goals` | **Plan Monitor**: Displays a live table of all active and past autonomous goals, showing their step-by-step progress (e.g., `3/5 steps done`). |
+| `/think` | **Inner Monologue**: Toggles the visibility of the `<think>` blocks. Seeing the thought process is highly recommended for complex debugging or research. |
+| `/retry` | **Regenerate**: If the agent's last response was cut off or not what you wanted, `/retry` forces it to try again with the same context. |
+
+### 🛠️ Direct Tool Access
+Sometimes you want to use the agent's tools directly without waiting for a reasoning loop:
 | Command | Action |
 | :--- | :--- |
-| `/run <goal>` | Starts an **autonomous session** to achieve a complex goal without user input. |
-| `/goals` | Lists all active, pending, and completed autonomous goals. |
-| `/think` | Toggle the visibility of the agent's **reasoning trace** (inner monologue). |
-| `/model` | Hot-swap models mid-session (e.g., `/model groq/llama-3.3-70b-versatile`). |
-| `/dashboard` | Opens a live TUI showing token usage, costs, and memory stats. |
+| `/shell <cmd>` | Executes a shell command instantly (e.g., `/shell dir` or `/shell git status`). |
+| `/pip <args>` | Runs pip commands within the agent's environment (e.g., `/pip install numpy`). |
+| `/file <path>` | Attaches a local file to the chat context so the agent can read and analyze it. |
+
+### ⚙️ Session Management
+| Command | Action |
+| :--- | :--- |
+| `/model <mdl>`| Change the model on the fly (e.g., `/model groq/llama-3.1-8b-instant`). |
+| `/persona <p>` | Swap the agent's personality (e.g., `/persona code` or `/persona security`). |
+| `/temp <val>`  | Adjust creativity (0.0 for logic/code, 1.0+ for creative writing). |
+| `/dashboard`   | Opens the performance dashboard to monitor token speed and costs. |
 
 ---
 
-## 🛠️ The Tool Suite
-Cortex comes out of the box with a powerful set of tools that the agent uses autonomously:
+## 🚀 How to Use Cortex Efficiently
 
+### 1. Use `/run` for Multi-Step Tasks
+Instead of asking "Can you write a script and then run it?", use:
+`  ❯ /run find all .py files in this folder, check them for PEP8 errors, and save a report to report.md`
+The agent will autonomously chain `shell_exec` → `execute_python` → `write_file`.
+
+### 2. Monitor with `/think`
+If an agent gets stuck in a loop, turn on `/think`. You will see exactly what the agent is diagnosing, allowing you to provide a tiny hint if it's looking in the wrong directory.
+
+### 3. Leverage the Code Sandbox
+The `execute_python` tool allows the agent to verify its logic. If you ask for a complex math calculation or data transformation, the agent will often write a small script to calculate the true answer rather than "hallucinating" the result.
+
+### 4. Direct Piping with `/shell`
+You can use `/shell` to quickly check your environment state without starting a full AI generation, saving time and tokens.
+
+---
+
+## 🛠️ Tool Suite Overview
 - **System**: `shell_exec`, `pip_install`, `pip_list`
-- **Search**: `web_fetch`, `search_results`
-- **Code**: `execute_python`, `execute_shell_script`
-- **File**: `write_file`, `read_file`
-- **Internal**: `plan_goal`, `complete_step`, `add_task`
+- **Web**: `web_fetch` (fetches any URL and converts it to clean Markdown)
+- **Code Execution**: `execute_python`, `execute_shell_script`
+- **File Management**: `write_file`, `read_file`
+- **Reasoning**: `plan_goal`, `complete_step`, `add_task`
 
 ---
-
-## ⚙️ Configuration
-
-Cortex initializes a configuration file at `~/.cortex/cortex.yaml` on first run.
-
-```yaml
-model:
-  provider: groq
-  model: llama-3.3-70b-versatile
-  api_key: "YOUR_API_KEY"
-  temperature: 0.7
-  max_tokens: 8192
-
-memory:
-  enabled: true
-  rag_enabled: true
-```
-
----
-
-## 🛡️ Self-Correction & Reasoning
-Cortex doesn't just fail quietly. If a tool returns an error, the agent:
-1. **Detects** the failure in its reasoning trace.
-2. **Diagnoses** the cause (e.g., "FileNotFound" or "SyntaxError").
-3. **Corrects** the command or code autonomously.
-4. **Retries** the execution (up to 2 times per step).
-
----
-
-## 🤝 Contributing
-Contributions are welcome! Please feel free to submit a Pull Request.
 
 **Author**: Chandan  
 **Repository**: [github.com/chandanhastantram/cortex](https://github.com/chandanhastantram/cortex)
