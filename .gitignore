@@ -32,3 +32,9 @@ cortex.yaml
 # OS
 .DS_Store
 Thumbs.db
+
+# OpenEnv hackathon and build output
+openenv-codereview/
+codereview_env/
+nextmoves.txt
+build_output.txt

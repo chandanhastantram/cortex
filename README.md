@@ -131,26 +131,7 @@ tasks:
   enabled: true
 ```
 
----
 
-## 🤖 OpenEnv CodeReview Challenge Integration
-
-Cortex includes an execution loop compatible with the Meta PyTorch OpenEnv Hackathon.
-
-1. Set up the challenge environment locally (e.g. `openenv-codereview`).
-2. Run `cortex.inference` instead of the baseline agent:
-
-```bash
-python -m cortex.inference \
-  --config cortex.example.yaml \
-  --env openenv-codereview \
-  --model groq \
-  --diff hard
-```
-
-This enables the Cortex cognitive loop, persistent history, and RAG over codebase structures specifically adapted to complete difficult PR reviews.
-
----
 
 ## 🤝 Contributing
 
