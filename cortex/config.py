@@ -106,6 +106,7 @@ def load_config(path: str | Path | None = None) -> CortexConfig:
     env_map = {
         "OPENAI_API_KEY": ("model", "api_key"),
         "ANTHROPIC_API_KEY": ("model", "api_key"),
+        "GROQ_API_KEY": ("model", "api_key"),
         "CORTEX_MODEL": ("model", "model"),
         "CORTEX_PORT": ("gateway", "port"),
         "CORTEX_HOST": ("gateway", "host"),
@@ -128,6 +129,12 @@ def load_config(path: str | Path | None = None) -> CortexConfig:
         if os.environ.get("ANTHROPIC_API_KEY"):
             data.setdefault("model", {})["provider"] = "anthropic"
             data["model"].setdefault("model", "claude-sonnet-4-20250514")
+        elif os.environ.get("GROQ_API_KEY"):
+            data.setdefault("model", {})["provider"] = "groq"
+            data["model"].setdefault("model", "llama-3.3-70b-versatile")
+            # Only set api_key from GROQ_API_KEY if not already set by another env var
+            if not data["model"].get("api_key"):
+                data["model"]["api_key"] = os.environ.get("GROQ_API_KEY", "")
 
     config = CortexConfig(**data)
     config.resolve_paths()
@@ -161,14 +168,19 @@ gateway:
   auth_token: ""  # Set for remote access
 
 model:
-  provider: openai       # openai | anthropic | ollama
+  provider: openai       # openai | anthropic | groq | ollama
   model: gpt-4o          # Model name
-  api_key: ""            # Or set OPENAI_API_KEY env var
+  api_key: ""            # Or set OPENAI_API_KEY / ANTHROPIC_API_KEY / GROQ_API_KEY env var
   temperature: 0.7
   max_tokens: 4096
   fallback_models:
     - anthropic/claude-sonnet-4-20250514
     - openai/gpt-4o-mini
+
+# Groq (ultra-fast inference — 500+ tokens/sec)
+# provider: groq
+# model: llama-3.3-70b-versatile
+# Or set GROQ_API_KEY env var for auto-detection
 
 memory:
   enabled: true

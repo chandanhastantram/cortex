@@ -45,19 +45,7 @@ def create_app(config: CortexConfig, agent: AgentRuntime,
     # ── State ────────────────────────────────────────────────────
     connected_clients: set[WebSocket] = set()
 
-    # ── Static files ─────────────────────────────────────────────
-    if STATIC_DIR.exists():
-        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-    # ── Dashboard ────────────────────────────────────────────────
-    @app.get("/", response_class=HTMLResponse)
-    async def dashboard():
-        index_path = STATIC_DIR / "index.html"
-        if index_path.exists():
-            return index_path.read_text(encoding="utf-8")
-        return "<h1>Cortex Dashboard</h1><p>Static files not found.</p>"
-
-    # ── Health ───────────────────────────────────────────────────
+    # ── Dashboard & Static files (mounted at end) ────────────────
     @app.get("/api/health")
     async def health():
         mem_stats = await agent.memory.stats() if agent.memory else {}
@@ -249,5 +237,9 @@ def create_app(config: CortexConfig, agent: AgentRuntime,
     @app.on_event("startup")
     async def startup():
         app.state.start_time = time.time()
+
+    # Mount static files at root (must be after all API routes)
+    if STATIC_DIR.exists():
+        app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
 
     return app

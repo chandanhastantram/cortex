@@ -65,12 +65,21 @@ class UsageTracker:
 
 # ── Pricing (USD per 1K tokens) ─────────────────────────────────
 PRICING = {
+    # OpenAI
     "gpt-4o":           {"input": 0.0025, "output": 0.01},
     "gpt-4o-mini":      {"input": 0.00015, "output": 0.0006},
     "gpt-4.5-preview":  {"input": 0.075, "output": 0.15},
+    # Anthropic
     "claude-opus-4-20250514":     {"input": 0.015, "output": 0.075},
     "claude-sonnet-4-20250514":  {"input": 0.003, "output": 0.015},
     "claude-haiku-3":   {"input": 0.00025, "output": 0.00125},
+    # Groq (ultra-fast inference)
+    "llama-3.3-70b-versatile":   {"input": 0.00059, "output": 0.00079},
+    "llama-3.1-8b-instant":      {"input": 0.00005, "output": 0.00008},
+    "mixtral-8x7b-32768":        {"input": 0.00024, "output": 0.00024},
+    "gemma2-9b-it":              {"input": 0.0002, "output": 0.0002},
+    "llama-3.3-70b-specdec":     {"input": 0.00059, "output": 0.00099},
+    "deepseek-r1-distill-llama-70b": {"input": 0.00075, "output": 0.00099},
 }
 
 
@@ -113,6 +122,22 @@ class ModelAdapter:
             )
         return self._clients["anthropic"]
 
+    def _get_groq_client(self, api_key: str | None = None):
+        """Groq uses an OpenAI-compatible async client."""
+        if "groq" not in self._clients:
+            import os
+            try:
+                from groq import AsyncGroq
+                self._clients["groq"] = AsyncGroq(
+                    api_key=api_key or self.api_key or os.environ.get("GROQ_API_KEY", ""),
+                )
+            except ImportError:
+                raise ImportError(
+                    "Groq provider requires 'groq' package. "
+                    "Install it with: pip install groq"
+                )
+        return self._clients["groq"]
+
     async def chat(self, messages: list[dict], system: str = "", tools: list[Any] | None = None) -> ModelResponse:
         """Send a chat request with automatic failover."""
         models_to_try = [f"{self.provider}/{self.model}"] + self.fallback_models
@@ -141,6 +166,9 @@ class ModelAdapter:
         elif provider == "anthropic":
             async for chunk in self._stream_anthropic(model, messages, system, tools):
                 yield chunk
+        elif provider == "groq":
+            async for chunk in self._stream_groq(model, messages, system, tools):
+                yield chunk
         else:
             resp = await self.chat(messages, system, tools)
             if resp.tool_calls:
@@ -162,6 +190,8 @@ class ModelAdapter:
             return await self._call_openai(model, messages, system, tools, start, provider)
         elif provider == "anthropic":
             return await self._call_anthropic(model, messages, system, tools, start)
+        elif provider == "groq":
+            return await self._call_groq(model, messages, system, tools, start)
         else:
             raise ValueError(f"Unsupported provider: {provider}")
 
@@ -312,3 +342,85 @@ class ModelAdapter:
         ) as stream:
             async for text in stream.text_stream:
                 yield text
+
+    async def _call_groq(self, model: str, messages: list[dict], system: str,
+                         tools: list[Any] | None, start: float) -> ModelResponse:
+        """Call Groq's API (OpenAI-compatible interface)."""
+        import os
+        api_key = self.api_key or os.environ.get("GROQ_API_KEY", "")
+        client = self._get_groq_client(api_key=api_key)
+
+        full_messages = []
+        if system:
+            full_messages.append({"role": "system", "content": system})
+        full_messages.extend(messages)
+
+        kwargs: dict = {
+            "model": model,
+            "messages": full_messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+        }
+        if tools:
+            kwargs["tools"] = [t.to_openai() for t in tools]
+
+        resp = await client.chat.completions.create(**kwargs)
+
+        message = resp.choices[0].message
+        content = message.content or ""
+
+        tool_calls = []
+        if hasattr(message, "tool_calls") and message.tool_calls:
+            for tc in message.tool_calls:
+                try:
+                    args = json.loads(tc.function.arguments)
+                except Exception:
+                    args = {}
+                tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
+
+        usage = resp.usage
+        input_t = usage.prompt_tokens if usage else 0
+        output_t = usage.completion_tokens if usage else 0
+
+        return ModelResponse(
+            content=content,
+            model=model,
+            provider="groq",
+            tool_calls=tool_calls,
+            input_tokens=input_t,
+            output_tokens=output_t,
+            latency_ms=(time.monotonic() - start) * 1000,
+            cost_usd=_estimate_cost(model, input_t, output_t),
+        )
+
+    async def _stream_groq(self, model: str, messages: list[dict], system: str,
+                           tools: list[Any] | None = None) -> AsyncGenerator[str | ToolCall, None]:
+        """Stream Groq responses (OpenAI-compatible streaming)."""
+        if tools:
+            resp = await self._call_groq(model, messages, system, tools, time.monotonic())
+            for tc in resp.tool_calls:
+                yield tc
+            if resp.content:
+                yield resp.content
+            return
+
+        import os
+        api_key = self.api_key or os.environ.get("GROQ_API_KEY", "")
+        client = self._get_groq_client(api_key=api_key)
+
+        full_messages = []
+        if system:
+            full_messages.append({"role": "system", "content": system})
+        full_messages.extend(messages)
+
+        stream = await client.chat.completions.create(
+            model=model,
+            messages=full_messages,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            stream=True,
+        )
+
+        async for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content

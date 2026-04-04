@@ -1,269 +1,172 @@
-<p align="center">
-  <h1 align="center">🧠 Cortex</h1>
-  <p align="center">
-    <strong>Your personal AI assistant gateway. Simple. Powerful. Local-first.</strong>
-  </p>
-  <p align="center">
-    <a href="#install">Install</a> ·
-    <a href="#quick-start">Quick Start</a> ·
-    <a href="#features">Features</a> ·
-    <a href="#configuration">Configuration</a> ·
-    <a href="#channels">Channels</a> ·
-    <a href="#contributing">Contributing</a>
-  </p>
-</p>
+# Cortex 🧠
+
+**Your personal AI assistant gateway. Simple. Powerful. Local-first.**
+
+[![PyPI version](https://img.shields.io/pypi/v/chandan-cortex.svg)](https://pypi.org/project/chandan-cortex/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+Cortex is an enterprise-grade agentic AI system designed for personal use. It connects to multiple model providers (OpenAI, Anthropic, Groq, Ollama), acts as a unified gateway, and provides an immersive interactive CLI, background task tracking, and powerful autonomous tool execution.
 
 ---
 
-Cortex is a personal AI assistant you run on your own machine. It comes with a beautiful web dashboard, connects to your messaging channels (Telegram, Discord, Slack), remembers your conversations, and tracks your tasks — all in one `pip install`.
+## ✨ Features
 
-> **Why Cortex?**  
-> Existing open-source AI assistants are either too complex (24+ channels, 50+ config files, Docker/Tailscale required) or too simple (no memory, no dashboard, no channels). Cortex sits in the sweet spot: **powerful enough for real use, simple enough to set up in 60 seconds.**
+- **Ultra-Fast Inference via Groq**: Native support for Groq's LLaMA 3.3 and DeepSeek R1 models out of the box.
+- **💻 Immersive CLI `cortex chat`**: A beautiful, terminal-based REPL experience (similar to Claude Code or Ollama) with real-time streaming, animations, and slash commands.
+- **🛠️ Built-in Agent Tools**: Powerful autonomous tools injected securely into the runtime:
+  - `pip_install` / `pip_list`: Give the AI the ability to install new Python capabilities dynamically.
+  - `shell_exec`: Allow the AI to inspect your file system or run commands.
+  - `add_task`: Track your personal built-in `tasks.db` list.
+- **🧠 Persistent Memory**: SQLite-backed conversation history and SQLite-based RAG integration.
+- **🔌 Multi-Channel Gateway**: Hook up Cortex to respond directly in Telegram, Discord, or Slack out of the box.
+- **📉 OpenEnv Ready**: Comes bundled with custom integration code to act as an agent within OpenEnv challenges (e.g. CodeReview challenges).
 
-## Install
+---
+
+## 📦 Installation
+
+Cortex is now available on PyPI!
 
 ```bash
-pip install cortex-ai
+# Install universally via pip
+pip install chandan-cortex
+
+# Optional: Install with Groq support and beautiful terminal UI dependencies
+pip install chandan-cortex[groq]
 ```
 
-Or install from source:
+---
+
+## 🚀 Quick Start
+
+### 1. Configure the Gateway
+
+Run the interactive `cortex init` to generate a base configuration file:
 
 ```bash
-git clone https://github.com/chandanhastantram/cortex.git
-cd cortex
-pip install -e ".[all]"
-```
-
-## Quick Start
-
-```bash
-# 1. Create config (optional — works with env vars too)
 cortex init
-
-# 2. Set your API key
-export OPENAI_API_KEY="sk-..."
-# or: export ANTHROPIC_API_KEY="sk-ant-..."
-
-# 3. Launch
-cortex start
 ```
 
-Open **http://localhost:3100** — that's it! 🚀
+By default this writes to `~/.cortex/cortex.yaml`.
 
-## Features
-
-### 🎨 Beautiful Web Dashboard
-Premium dark-mode chat UI with glassmorphism design, real-time streaming, conversation management, and markdown rendering.
-
-### 🧠 Conversation Memory (RAG)
-Every conversation is persisted in SQLite. Cortex uses TF-IDF search to recall relevant past conversations when answering new questions — your assistant actually **remembers**.
-
-### 🤖 Multi-Model Support
-Use any major AI provider with automatic failover:
-
-| Provider | Models | How to use |
-|----------|--------|------------|
-| **OpenAI** | GPT-4o, GPT-4o-mini, GPT-4.5 | `OPENAI_API_KEY` |
-| **Anthropic** | Claude Opus, Sonnet, Haiku | `ANTHROPIC_API_KEY` |
-| **Ollama** | Llama, Mistral, Phi (local) | Set provider to `ollama` |
-
-### 📬 Messaging Channels
-Connect Cortex to your existing chat platforms:
-
-- **Telegram** — `pip install cortex-ai[telegram]`
-- **Discord** — `pip install cortex-ai[discord]`
-- **Slack** — `pip install cortex-ai[slack]`
-- **WebChat** — Built-in, always available
-
-### ✅ Task Manager
-Built-in task tracking with priorities, tags, and status tracking. Accessible from the dashboard sidebar and the REST API.
-
-### 📊 Usage Analytics
-Track token consumption, API costs, requests per model, and conversation statistics — all in the dashboard.
-
-### 🔒 Security
-- DM pairing policy (like OpenClaw) — unknown senders must be approved
-- Auth token support for remote access
-- Local-first — all data stays on your machine
-
-### 🔍 Memory Search
+You can set your API keys as environment variables. Cortex will automatically detect them. Using **Groq** is highly recommended for an ultra-fast local feel:
 
 ```bash
-# Search past conversations from CLI
-cortex search "python async patterns"
+# For Windows PowerShell
+$env:GROQ_API_KEY="your_groq_api_key"
+
+# For Mac/Linux
+export GROQ_API_KEY="your_groq_api_key"
 ```
 
-### 🩺 Health Checks
+### 2. Enter the Chat REPL
+
+Experience the beautiful terminal REPL:
+
+```bash
+cortex chat
+```
+
+It supports slash commands like `/new`, `/history`, `/model`, `/tools`, and `/help`.
+
+**Test out the agent's autonomous tools! Try asking:**
+
+> _"What is the current time? Please run a python script to check it."_  
+> _"What python packages do I have installed?"_
+
+### 3. List Available Models
+
+See all models from OpenAI, Anthropic, Groq, and Ollama that Cortex natively routes to:
+
+```bash
+cortex models
+cortex models --provider groq
+```
+
+### 4. Run the Health Doctor
+
+Checking if your configuration and keys are correctly registered:
 
 ```bash
 cortex doctor
 ```
 
-Validates your config, dependencies, API keys, and more.
+### 5. Launch the Web / Gateway Server
 
-## Architecture
-
-```
-Telegram / Discord / Slack / WebChat
-        │
-        ▼
-┌─────────────────────────┐
-│       Gateway            │
-│   http://127.0.0.1:3100  │
-│                          │
-│  ┌─────────┐ ┌────────┐ │
-│  │ Agent   │ │ Memory │ │
-│  │ Runtime │ │ (RAG)  │ │
-│  └────┬────┘ └────┬───┘ │
-│       │           │      │
-│  ┌────▼────┐ ┌────▼───┐ │
-│  │ Models  │ │ Tasks  │ │
-│  │ OpenAI  │ │ SQLite │ │
-│  │ Claude  │ └────────┘ │
-│  │ Ollama  │            │
-│  └─────────┘            │
-└─────────────────────────┘
-```
-
-## Configuration
-
-Cortex uses YAML config with sensible defaults. Create one with:
+To run the REST API and host the internal Web Dashboard:
 
 ```bash
-cortex init
+cortex start --port 3100
 ```
 
-Minimal config (`~/.cortex/cortex.yaml`):
+Then visit: `http://localhost:3100`
+
+---
+
+## 🛠️ Configuration Details
+
+Cortex looks for `cortex.yaml` in `~/.cortex/cortex.yaml`. Here is a minimal example setting Groq as the default:
 
 ```yaml
+name: Cortex
+persona: >
+  You are Cortex, a highly capable software engineer and personal AI.
+  You are concise, direct, and leverage your provided tools effectively.
+
+gateway:
+  host: 127.0.0.1
+  port: 3100
+
 model:
-  provider: openai
-  model: gpt-4o
+  provider: groq
+  model: llama-3.3-70b-versatile
+  temperature: 0.7
+  max_tokens: 4096
 
 memory:
   enabled: true
+  rag_enabled: true
 
 tasks:
   enabled: true
 ```
 
-All settings can be overridden with environment variables:
+---
 
-| Env Variable | Config Path |
-|-------------|-------------|
-| `OPENAI_API_KEY` | `model.api_key` |
-| `ANTHROPIC_API_KEY` | `model.api_key` |
-| `CORTEX_PORT` | `gateway.port` |
-| `TELEGRAM_BOT_TOKEN` | `channels.telegram.token` |
-| `DISCORD_BOT_TOKEN` | `channels.discord.token` |
+## 🤖 OpenEnv CodeReview Challenge Integration
 
-## Channels
+Cortex includes an execution loop compatible with the Meta PyTorch OpenEnv Hackathon.
 
-### Telegram
+1. Set up the challenge environment locally (e.g. `openenv-codereview`).
+2. Run `cortex.inference` instead of the baseline agent:
 
-```yaml
-channels:
-  telegram:
-    enabled: true
-    token: "123456:ABCDEF"  # Or set TELEGRAM_BOT_TOKEN
-    dm_policy: pairing
+```bash
+python -m cortex.inference \
+  --config cortex.example.yaml \
+  --env openenv-codereview \
+  --model groq \
+  --diff hard
 ```
 
-### Discord
-
-```yaml
-channels:
-  discord:
-    enabled: true
-    token: "your-bot-token"  # Or set DISCORD_BOT_TOKEN
-    dm_policy: pairing
-```
-
-### WebChat
-
-Always available at the gateway URL. No additional configuration needed.
-
-## CLI Reference
-
-| Command | Description |
-|---------|-------------|
-| `cortex start` | Start the gateway server |
-| `cortex init` | Create example config file |
-| `cortex doctor` | Run health checks |
-| `cortex search "query"` | Search conversation memory |
-| `cortex stats` | Show memory/usage statistics |
-| `cortex --version` | Show version |
-
-## API Reference
-
-### REST API
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `GET /api/health` | GET | Health check + stats |
-| `POST /api/chat` | POST | Send a chat message |
-| `GET /api/conversations` | GET | List conversations |
-| `GET /api/conversations/:id/messages` | GET | Get messages |
-| `DELETE /api/conversations/:id` | DELETE | Delete conversation |
-| `GET /api/tasks` | GET | List tasks |
-| `POST /api/tasks` | POST | Create task |
-| `PATCH /api/tasks/:id` | PATCH | Update task |
-| `DELETE /api/tasks/:id` | DELETE | Delete task |
-| `GET /api/memory/search?q=` | GET | Search memory |
-| `GET /api/usage` | GET | Usage statistics |
-
-### WebSocket
-
-Connect to `ws://localhost:3100/ws/chat` for real-time streaming chat.
-
-```json
-// Send
-{"action": "chat", "message": "Hello!", "conversation_id": null}
-
-// Receive (streaming)
-{"type": "token", "content": "Hello", "conversation_id": "abc123"}
-{"type": "token", "content": "!", "conversation_id": "abc123"}
-{"type": "done", "content": "Hello!", "model": "openai/gpt-4o", "latency_ms": 342}
-```
-
-## Comparison with OpenClaw
-
-| Feature | OpenClaw | Cortex |
-|---------|----------|--------|
-| **Install** | `npm install -g openclaw` + onboarding wizard | `pip install cortex-ai` |
-| **Language** | TypeScript (monorepo) | Python (single package) |
-| **Channels** | 24+ | 5 (focused, plugin-based) |
-| **Memory/RAG** | ❌ Session-only | ✅ Persistent with RAG search |
-| **Web Dashboard** | WebChat only | Full dashboard + analytics |
-| **Task Manager** | ❌ | ✅ Built-in |
-| **Usage Analytics** | ❌ | ✅ Token costs + model stats |
-| **Config** | JSON5 (complex) | YAML (simple) |
-| **Dependencies** | Node 24+, pnpm, Docker | Python 3.10+ |
-| **Lines of Code** | ~100K+ | ~2K |
-
-## Roadmap
-
-- [ ] Slack channel plugin
-- [ ] WhatsApp (via Baileys bridge)
-- [ ] Voice input/output (TTS/STT)
-- [ ] Plugin/skill system
-- [ ] Scheduled tasks (cron)
-- [ ] Browser automation tool
-- [ ] Mobile companion app
-- [ ] OpenAPI spec generation
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-AI/vibe-coded PRs welcome! 🤖
-
-## License
-
-[MIT](LICENSE) — free for personal and commercial use.
+This enables the Cortex cognitive loop, persistent history, and RAG over codebase structures specifically adapted to complete difficult PR reviews.
 
 ---
 
-<p align="center">
-  Built with 🧠 by <a href="https://github.com/chandanhastantram">Chandan</a> and the community.
-</p>
+## 🤝 Contributing
+
+Contributions are heavily encouraged.
+
+```bash
+# Clone the repository
+git clone https://github.com/chandanhastantram/cortex.git
+cd cortex
+
+# Setup local Dev Environment
+python -m venv venv
+venv\Scripts\Activate
+pip install -e .[all,dev]
+```
+
+## 📜 License
+
+MIT License - see `LICENSE` for details.

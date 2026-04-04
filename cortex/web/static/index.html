@@ -1,139 +1,162 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cortex — Personal AI Assistant</title>
-    <meta name="description" content="Cortex is your personal AI assistant gateway. Simple. Powerful. Local-first.">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cortex — Personal AI Assistant</title>
+  <meta name="description" content="Cortex is your personal AI assistant. Warm. Thoughtful. Local-first.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div id="app">
-        <!-- Sidebar -->
-        <aside id="sidebar" class="sidebar">
-            <div class="sidebar-header">
-                <div class="logo">
-                    <div class="logo-icon">🧠</div>
-                    <span class="logo-text">Cortex</span>
-                </div>
-                <button id="btn-new-chat" class="btn-new-chat" title="New Chat">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-                </button>
+  <div id="app">
+
+    <!-- ═══ Sidebar ════════════════════════════════════════════ -->
+    <aside id="sidebar" class="sidebar">
+
+      <div class="sidebar-header">
+        <div class="logo">
+          <div class="logo-mark">✦</div>
+          <span class="logo-text">Cortex</span>
+        </div>
+        <div class="sidebar-header-actions">
+          <button id="btn-pip" class="btn-header-icon" title="Picture in Picture">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><rect x="13" y="10" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button id="btn-new-chat" class="btn-header-icon" title="New conversation">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="search-box">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input id="search-input" type="text" placeholder="Search conversations…" autocomplete="off">
+      </div>
+
+      <nav id="nav-tabs" class="nav-tabs">
+        <button class="nav-tab active" data-tab="chats">Chats</button>
+        <button class="nav-tab" data-tab="tasks">Tasks</button>
+        <button class="nav-tab" data-tab="analytics">Stats</button>
+      </nav>
+
+      <!-- Conversations -->
+      <div id="conversation-list" class="conversation-list">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Tasks -->
+      <div id="task-panel" class="task-panel hidden">
+        <div class="task-add">
+          <input id="task-input" type="text" placeholder="Add a task…" autocomplete="off">
+          <button id="btn-add-task" class="btn-icon" title="Add task">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="task-list" class="task-list">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Analytics -->
+      <div id="analytics-panel" class="analytics-panel hidden">
+        <div class="stat-card">
+          <div class="stat-label">Tokens</div>
+          <div class="stat-value" id="stat-tokens">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Cost (USD)</div>
+          <div class="stat-value" id="stat-cost">$0.00</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Conversations</div>
+          <div class="stat-value" id="stat-convs">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Messages</div>
+          <div class="stat-value" id="stat-msgs">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Requests</div>
+          <div class="stat-value" id="stat-reqs">0</div>
+        </div>
+        <div class="stat-card stat-card--wide">
+          <div class="stat-label">Active Model</div>
+          <div class="stat-value stat-model" id="stat-model">—</div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="status-dot" id="status-dot"></div>
+        <span id="status-text">Connecting…</span>
+      </div>
+    </aside>
+
+    <!-- ═══ Main ═══════════════════════════════════════════════ -->
+    <main id="main-area" class="main-area">
+
+      <!-- Top bar -->
+      <div class="main-topbar">
+        <button class="topbar-menu-btn" id="btn-sidebar-toggle" title="Toggle sidebar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="7" x2="21" y2="7"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="17" x2="21" y2="17"/></svg>
+        </button>
+        <span class="topbar-title" id="topbar-title">Good morning</span>
+        <div class="topbar-actions">
+          <button class="topbar-btn" id="btn-clear-chat">Clear</button>
+          <button class="topbar-btn" id="btn-export-chat">Export</button>
+        </div>
+      </div>
+
+      <!-- Welcome Screen -->
+      <div id="welcome-screen" class="welcome-screen">
+        <div class="welcome-bg-lines"></div>
+        <div class="welcome-content">
+          <div class="welcome-eyebrow">Personal AI Assistant</div>
+          <h1>Hello,<br><em>what's on your mind?</em></h1>
+          <p class="welcome-subtitle">Ask anything. Write, plan, code, or just think out loud.<br>Cortex is here whenever you need it.</p>
+          <div class="welcome-features">
+            <div class="feature-chip" onclick="sendQuickMessage('What can you help me with?')">
+              <span>💡</span> What can you do?
             </div>
-
-            <div class="search-box">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                <input type="text" id="search-input" placeholder="Search conversations..." autocomplete="off">
+            <div class="feature-chip" onclick="sendQuickMessage('Help me plan my day')">
+              <span>📅</span> Plan my day
             </div>
-
-            <nav id="nav-tabs" class="nav-tabs">
-                <button class="nav-tab active" data-tab="chats">Chats</button>
-                <button class="nav-tab" data-tab="tasks">Tasks</button>
-                <button class="nav-tab" data-tab="analytics">Analytics</button>
-            </nav>
-
-            <div id="conversation-list" class="conversation-list">
-                <!-- Populated by JS -->
+            <div class="feature-chip" onclick="sendQuickMessage('Write a Python script to organise my files by extension')">
+              <span>🐍</span> Write some code
             </div>
-
-            <div id="task-panel" class="task-panel hidden">
-                <div class="task-add">
-                    <input type="text" id="task-input" placeholder="Add a task..." autocomplete="off">
-                    <button id="btn-add-task" class="btn-icon" title="Add task">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-                    </button>
-                </div>
-                <div id="task-list" class="task-list">
-                    <!-- Populated by JS -->
-                </div>
+            <div class="feature-chip" onclick="sendQuickMessage('Summarise the latest AI news')">
+              <span>📰</span> Summarise news
             </div>
+          </div>
+        </div>
+      </div>
 
-            <div id="analytics-panel" class="analytics-panel hidden">
-                <div class="stat-card">
-                    <div class="stat-label">Total Tokens</div>
-                    <div class="stat-value" id="stat-tokens">0</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-label">Cost (USD)</div>
-                    <div class="stat-value" id="stat-cost">$0.00</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-label">Conversations</div>
-                    <div class="stat-value" id="stat-convs">0</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-label">Messages</div>
-                    <div class="stat-value" id="stat-msgs">0</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-label">Requests</div>
-                    <div class="stat-value" id="stat-reqs">0</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-label">Active Model</div>
-                    <div class="stat-value stat-model" id="stat-model">—</div>
-                </div>
-            </div>
+      <!-- Messages -->
+      <div id="messages-container" class="messages-container hidden">
+        <div id="messages" class="messages">
+          <!-- Populated by JS -->
+        </div>
+      </div>
 
-            <div class="sidebar-footer">
-                <div class="status-dot" id="status-dot"></div>
-                <span id="status-text">Connecting...</span>
-            </div>
-        </aside>
+      <!-- Input Area -->
+      <div class="input-area">
+        <div class="input-wrapper">
+          <textarea id="message-input" placeholder="Send a message to Cortex…" rows="1" autocomplete="off"></textarea>
+          <button id="btn-send" class="btn-send" title="Send message" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+          </button>
+        </div>
+        <div class="input-footer">
+          <span id="model-badge" class="model-badge">—</span>
+          <span id="typing-indicator" class="typing-indicator hidden">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          </span>
+        </div>
+      </div>
 
-        <!-- Main Chat Area -->
-        <main id="main-area" class="main-area">
-            <!-- Welcome screen -->
-            <div id="welcome-screen" class="welcome-screen">
-                <div class="welcome-glow"></div>
-                <div class="welcome-content">
-                    <div class="welcome-icon">🧠</div>
-                    <h1>Welcome to <span class="gradient-text">Cortex</span></h1>
-                    <p class="welcome-subtitle">Your personal AI assistant. Simple. Powerful. Local-first.</p>
-                    <div class="welcome-features">
-                        <div class="feature-chip" onclick="sendQuickMessage('What can you help me with?')">
-                            <span>💡</span> What can you do?
-                        </div>
-                        <div class="feature-chip" onclick="sendQuickMessage('Help me plan my day')">
-                            <span>📅</span> Plan my day
-                        </div>
-                        <div class="feature-chip" onclick="sendQuickMessage('Write a Python script to organize my files')">
-                            <span>🐍</span> Write code
-                        </div>
-                        <div class="feature-chip" onclick="sendQuickMessage('Summarize the latest AI news')">
-                            <span>📰</span> Summarize news
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Messages -->
-            <div id="messages-container" class="messages-container hidden">
-                <div id="messages" class="messages">
-                    <!-- Populated by JS -->
-                </div>
-            </div>
-
-            <!-- Input Area -->
-            <div class="input-area">
-                <div class="input-wrapper">
-                    <textarea id="message-input" placeholder="Send a message to Cortex..." rows="1" autocomplete="off"></textarea>
-                    <button id="btn-send" class="btn-send" title="Send message" disabled>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-                    </button>
-                </div>
-                <div class="input-footer">
-                    <span id="model-badge" class="model-badge">—</span>
-                    <span id="typing-indicator" class="typing-indicator hidden">
-                        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-                    </span>
-                </div>
-            </div>
-        </main>
-    </div>
-
-    <script src="/static/app.js"></script>
+    </main>
+  </div>
+  <script src="app.js"></script>
 </body>
 </html>

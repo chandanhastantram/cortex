@@ -11,9 +11,11 @@ from cortex.config import CortexConfig, load_config
 from cortex.agent.runtime import AgentRuntime
 from cortex.agent.tools import Tool
 from cortex.tools.tasks import TaskManager
+from cortex.tools.system import get_system_tools
 from cortex.channels.base import InboundMessage, OutboundMessage
 from cortex.web.server import create_app
 from cortex.utils.logger import log
+import sys
 
 
 class Gateway:
@@ -112,6 +114,11 @@ class Gateway:
                 },
                 func=self.task_manager.add
             ))
+
+        # Register all system tools (pip_install, shell_exec, pip_list)
+        for tool in get_system_tools():
+            self.agent.register_tool(tool)
+            log.info(f"[dim]Registered system tool: {tool.name}[/]")
 
         # Start the message router
         router_task = asyncio.create_task(self._process_message_queue())
