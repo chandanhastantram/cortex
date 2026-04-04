@@ -46,6 +46,14 @@ class AgentRuntime:
     def register_tool(self, tool: Tool):
         self.tools[tool.name] = tool
 
+    def set_persona(self, persona: str):
+        """Hot-swap the system persona mid-session."""
+        self.persona = persona
+
+    def set_temperature(self, temperature: float):
+        """Tune the model temperature live."""
+        self.model.temperature = max(0.0, min(2.0, temperature))
+
     async def start(self):
         """Initialize the agent runtime."""
         if self.memory:
@@ -106,6 +114,18 @@ class AgentRuntime:
             if not resp.tool_calls:
                 break
                 
+            import json
+            assistant_msg = {"role": "assistant", "content": resp.content or ""}
+            assistant_msg["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}
+                }
+                for tc in resp.tool_calls
+            ]
+            context_messages.append(assistant_msg)
+
             # Execute tool calls
             for tc in resp.tool_calls:
                 tool = self.tools.get(tc.name)
@@ -115,11 +135,12 @@ class AgentRuntime:
                     log.info(f"[magenta]Agent using tool:[/] {tc.name}({tc.arguments})")
                     result_str = await tool.execute(**tc.arguments)
 
-                # Append to context as an observation
-                obs = f"Observation from {tc.name}: {result_str}"
-                context_messages.append({"role": "user", "content": obs})
-                # Add a system instruction to continue
-                context_messages.append({"role": "system", "content": "Tool executed. Please provide the final response or call another tool."})
+                context_messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "name": tc.name,
+                    "content": str(result_str)
+                })
         
         # Store response
         if self.memory and conv_id and final_resp:
@@ -180,28 +201,48 @@ class AgentRuntime:
 
         for turn in range(max_turns):
             has_tool_call = False
+            tool_calls_this_turn = []
+            turn_content = ""
+            
             async for chunk_or_tool in self.model.chat_stream(context_messages, system=system, tools=tools_list):
                 if isinstance(chunk_or_tool, ToolCall):
                     has_tool_call = True
-                    tc = chunk_or_tool
-                    yield {"type": "tool_use", "name": tc.name, "conversation_id": conv_id or ""}
-                    
-                    tool = self.tools.get(tc.name)
-                    if not tool:
-                        result_str = f"Error: Tool {tc.name} not found."
-                    else:
-                        log.info(f"[magenta]Agent using tool (stream):[/] {tc.name}({tc.arguments})")
-                        result_str = await tool.execute(**tc.arguments)
-                    
-                    obs = f"Observation from {tc.name}: {result_str}"
-                    context_messages.append({"role": "user", "content": obs})
-                    context_messages.append({"role": "system", "content": "Tool executed. Please provide the final response or call another tool."})
+                    tool_calls_this_turn.append(chunk_or_tool)
+                    yield {"type": "tool_use", "name": chunk_or_tool.name, "conversation_id": conv_id or ""}
                 else:
+                    turn_content += chunk_or_tool
                     full_response += chunk_or_tool
                     yield {"type": "token", "content": chunk_or_tool, "conversation_id": conv_id or ""}
             
             if not has_tool_call:
                 break
+
+            import json
+            assistant_msg = {"role": "assistant", "content": turn_content}
+            assistant_msg["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}
+                }
+                for tc in tool_calls_this_turn
+            ]
+            context_messages.append(assistant_msg)
+            
+            for tc in tool_calls_this_turn:
+                tool = self.tools.get(tc.name)
+                if not tool:
+                    result_str = f"Error: Tool {tc.name} not found."
+                else:
+                    log.info(f"[magenta]Agent using tool (stream):[/] {tc.name}({tc.arguments})")
+                    result_str = await tool.execute(**tc.arguments)
+                
+                context_messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "name": tc.name,
+                    "content": str(result_str)
+                })
 
         latency = (time.monotonic() - start) * 1000
 

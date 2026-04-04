@@ -66,11 +66,18 @@ Experience the beautiful terminal REPL:
 cortex chat
 ```
 
-It supports slash commands like `/new`, `/history`, `/model`, `/tools`, and `/help`.
+It supports 18 advanced slash commands, turning your terminal into a powerful workstation. A few highlights:
+- `/model <provider/name>`: Hot-swap your model mid-conversation (e.g. `/model groq/llama-3.1-8b-instant`)
+- `/persona <name>`: Switch system prompt rules on the fly (e.g. `/persona code` or `/persona debug`)
+- `/file <path>`: Attach scripts, logs, or text files directly to the chat context for analysis
+- `/dashboard`: Open a live-updating TUI dashboard showing token usage, memory stats, and system latency
+- `/tasks`: Interactive terminal UI to manage your `tasks.db` todo list
+- `/pip install <pkg>` & `/shell <cmd>`: Direct tool execution bypassing the AI agent loop
 
 **Test out the agent's autonomous tools! Try asking:**
 
 > _"What is the current time? Please run a python script to check it."_  
+> _"Fetch example.com and summarize it."_
 > _"What python packages do I have installed?"_
 
 ### 3. List Available Models

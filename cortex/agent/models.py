@@ -226,6 +226,7 @@ class ModelAdapter:
             for tc in message.tool_calls:
                 try:
                     args = json.loads(tc.function.arguments)
+                    args = args if isinstance(args, dict) else {}
                 except:
                     args = {}
                 tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
@@ -374,6 +375,7 @@ class ModelAdapter:
             for tc in message.tool_calls:
                 try:
                     args = json.loads(tc.function.arguments)
+                    args = args if isinstance(args, dict) else {}
                 except Exception:
                     args = {}
                 tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))

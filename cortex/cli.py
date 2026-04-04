@@ -6,9 +6,12 @@ Command-line interface for the Cortex gateway.
 from __future__ import annotations
 
 import asyncio
+import datetime
+import json
 import sys
 import time
 import threading
+from pathlib import Path
 
 import click
 from rich.console import Console
@@ -20,6 +23,8 @@ from rich.text import Text
 from rich.columns import Columns
 from rich.spinner import Spinner
 from rich.rule import Rule
+from rich.layout import Layout
+from rich.align import Align
 from rich import print as rprint
 
 from cortex import __version__
@@ -40,6 +45,47 @@ BANNER = """\
 [dim]Your personal AI assistant. Simple. Powerful. Local-first.[/]
 """.format(__version__)
 
+# ── Built-in personas ─────────────────────────────────────────────────────────
+PERSONAS = {
+    "default": "You are Cortex, a helpful personal AI assistant. Be concise, friendly, and proactive.",
+    "code":    "You are an expert software engineer and code reviewer. Give precise, correct code with short explanations. Prefer examples over long prose.",
+    "debug":   "You are a rubber duck debugger. Ask focused clarifying questions to help the user find the bug themselves. Do not give answers directly.",
+    "teacher": "You are a Socratic teacher. Guide the user to the answer through questions. Never just state the answer outright.",
+    "concise": "You are an AI that answers in as few words as possible. Never pad responses. Bullet points preferred.",
+    "creative":"You are a wildly creative AI. Think unconventionally, make unexpected connections, and explore ideas with enthusiasm.",
+    "security":"You are a cybersecurity expert. Analyze everything through a security lens. Flag vulnerabilities, explain attack vectors, suggest mitigations.",
+    "devops":  "You are a DevOps and infrastructure expert. Focus on reliability, scalability, and automation. Give shell commands and configs.",
+}
+
+# ── Slash commands for chat REPL ──────────────────────────────────────────────
+CHAT_COMMANDS = {
+    # Navigation
+    "/exit":       "Exit the chat session",
+    "/quit":       "Exit the chat session",
+    "/new":        "Start a new conversation",
+    "/clear":      "Clear the screen",
+    "/help":       "Show this help message",
+    # Model & config
+    "/model":      "Show or switch model  (e.g. /model groq/llama-3.1-8b-instant)",
+    "/temp":       "Set temperature 0.0–2.0  (e.g. /temp 0.3)",
+    "/persona":    "Switch persona  (e.g. /persona code  or  /persona \"custom text...\")",
+    # Conversation
+    "/history":    "Show recent message history",
+    "/convs":      "Browse & resume past conversations",
+    "/export":     "Export current conversation to Markdown",
+    "/retry":      "Regenerate the last AI response",
+    # Info & monitoring
+    "/stats":      "Show token usage statistics",
+    "/benchmark":  "Toggle per-response benchmark display",
+    "/tools":      "List available agent tools",
+    "/dashboard":  "Show live terminal dashboard",
+    # File & task
+    "/file":       "Attach a file for analysis  (e.g. /file ./script.py)",
+    "/tasks":      "Browse and manage your task list",
+    "/pip":        "Run pip directly via agent tool (e.g. /pip install requests)",
+    "/shell":      "Run a shell command directly via agent tool (e.g. /shell echo hello)",
+}
+
 
 def _print_banner():
     """Print the Cortex banner with gradient colors."""
@@ -51,47 +97,328 @@ def _print_banner():
     console.print(f"\n  [dim]v{__version__}[/]  [bold cyan]Personal AI Assistant Gateway[/]\n")
 
 
-# ── Slash commands for chat REPL ──────────────────────────────────────────────
-CHAT_COMMANDS = {
-    "/exit":    "Exit the chat session",
-    "/quit":    "Exit the chat session",
-    "/new":     "Start a new conversation",
-    "/clear":   "Clear the screen",
-    "/history": "Show recent conversation history",
-    "/model":   "Show current model info",
-    "/tools":   "List available agent tools",
-    "/stats":   "Show token usage statistics",
-    "/help":    "Show this help message",
-}
-
-
 def _show_chat_help():
     table = Table(show_header=True, header_style="bold cyan", box=None, padding=(0, 2))
-    table.add_column("Command", style="bold yellow", width=12)
+    table.add_column("Command", style="bold yellow", width=14)
     table.add_column("Description", style="dim white")
-    for cmd, desc in CHAT_COMMANDS.items():
-        table.add_row(cmd, desc)
+    sections = {
+        "── Navigation": ["/exit", "/quit", "/new", "/clear", "/help"],
+        "── Model & Config": ["/model", "/temp", "/persona"],
+        "── Conversation": ["/history", "/convs", "/export", "/retry"],
+        "── Info": ["/stats", "/benchmark", "/tools", "/dashboard"],
+        "── File & Tasks": ["/file", "/tasks"],
+    }
+    for section, cmds in sections.items():
+        table.add_row(f"[dim]{section}[/]", "")
+        for cmd in cmds:
+            if cmd in CHAT_COMMANDS:
+                table.add_row(cmd, CHAT_COMMANDS[cmd])
     console.print(Panel(table, title="[bold cyan]Chat Commands[/]", border_style="cyan"))
 
 
-def _status_bar(conv_id: str, model: str, tokens_in: int, tokens_out: int) -> str:
-    """Build a compact status bar string."""
+def _status_bar(conv_id: str, model: str, temperature: float,
+                tokens_in: int, tokens_out: int, benchmark: bool) -> str:
     cid = conv_id[:8] if conv_id else "new"
+    bench_flag = "  [bold yellow]⏱ bench[/]" if benchmark else ""
     return (
         f"[dim]conv:[cyan]{cid}[/cyan]  "
         f"model:[cyan]{model}[/cyan]  "
+        f"temp:[yellow]{temperature:.1f}[/yellow]  "
         f"in:[green]{tokens_in}[/green]  "
-        f"out:[green]{tokens_out}[/green][/dim]"
+        f"out:[green]{tokens_out}[/green][/dim]{bench_flag}"
     )
 
 
-async def _run_chat_session(agent, config):
+# ── Feature helpers ───────────────────────────────────────────────────────────
+
+def _show_convs(agent) -> str | None:
+    """Browse past conversations and return selected ID or None."""
+    if not agent.memory:
+        console.print("[yellow]Memory is disabled.[/]")
+        return None
+
+    convs = asyncio.get_event_loop().run_until_complete(
+        agent.memory.list_conversations(limit=30)
+    )
+    if not convs:
+        console.print("[dim]No past conversations found.[/]")
+        return None
+
+    table = Table(
+        show_header=True, header_style="bold cyan",
+        border_style="dim", padding=(0, 1),
+    )
+    table.add_column("#", style="bold yellow", width=4)
+    table.add_column("ID", style="cyan", width=10)
+    table.add_column("Title", style="white")
+    table.add_column("Updated", style="dim", width=16)
+    table.add_column("Preview", style="dim", max_width=40)
+
+    for i, c in enumerate(convs, 1):
+        ts = datetime.datetime.fromtimestamp(c["updated_at"]).strftime("%m/%d %H:%M")
+        table.add_row(
+            str(i), c["id"],
+            c["title"][:40] or "[dim]Untitled[/]",
+            ts,
+            (c.get("preview") or "")[:40],
+        )
+
+    console.print(Panel(table, title="[bold cyan]Conversation History[/]", border_style="cyan"))
+    try:
+        raw = input("  Enter # to resume (or Enter to cancel): ").strip()
+        if not raw:
+            return None
+        idx = int(raw) - 1
+        if 0 <= idx < len(convs):
+            conv_id = convs[idx]["id"]
+            console.print(f"[green]✓[/] Resumed conversation [cyan]{conv_id}[/]\n")
+            return conv_id
+    except (ValueError, IndexError):
+        pass
+    console.print("[yellow]Invalid selection.[/]")
+    return None
+
+
+def _export_conversation(agent, conv_id: str | None) -> None:
+    """Export the current conversation to a Markdown file."""
+    if not agent.memory or not conv_id:
+        console.print("[yellow]No active conversation to export.[/]")
+        return
+
+    async def _fetch():
+        msgs = await agent.memory.get_messages(conv_id, limit=500)
+        title = await agent.memory.get_conversation_title(conv_id)
+        return msgs, title
+
+    msgs, title = asyncio.get_event_loop().run_until_complete(_fetch())
+    if not msgs:
+        console.print("[yellow]Conversation is empty.[/]")
+        return
+
+    now_str = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_path = Path.home() / f"cortex-export-{now_str}.md"
+
+    lines = [
+        f"# Cortex Conversation Export",
+        f"**Title:** {title or 'Untitled'}",
+        f"**ID:** `{conv_id}`",
+        f"**Exported:** {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        "",
+    ]
+    for m in msgs:
+        ts = datetime.datetime.fromtimestamp(m["timestamp"]).strftime("%H:%M:%S")
+        role_label = "🤖 **Cortex**" if m["role"] == "assistant" else "👤 **You**"
+        lines.append(f"---\n\n{role_label} _{ts}_\n\n{m['content']}\n")
+
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    console.print(f"[green]✓[/] Exported to [bold]{out_path}[/]")
+
+
+def _show_tasks_tui(task_manager) -> None:
+    """Show an interactive task manager TUI in the terminal."""
+    if not task_manager:
+        console.print("[yellow]Task manager is not enabled. Start with 'cortex start'.[/]")
+        return
+
+    async def _load():
+        return await task_manager.list_tasks()
+
+    async def _add(title: str):
+        return await task_manager.add(title=title)
+
+    async def _complete(task_id: str):
+        return await task_manager.update(task_id, status="done")
+
+    async def _delete(task_id: str):
+        return await task_manager.delete(task_id)
+
+    loop = asyncio.get_event_loop()
+
+    while True:
+        tasks = loop.run_until_complete(_load())
+
+        status_icons = {"todo": "○", "in_progress": "◑", "done": "●"}
+        priority_colors = {"high": "red", "medium": "yellow", "low": "dim"}
+
+        table = Table(
+            show_header=True, header_style="bold cyan",
+            border_style="dim", padding=(0, 1),
+        )
+        table.add_column("#", style="bold yellow", width=4)
+        table.add_column("", width=3)
+        table.add_column("Title", style="white")
+        table.add_column("Priority", width=10)
+        table.add_column("Status", width=12)
+
+        for i, t in enumerate(tasks, 1):
+            icon = status_icons.get(t["status"], "?")
+            pri_color = priority_colors.get(t["priority"], "white")
+            done_style = "dim strike" if t["status"] == "done" else "white"
+            table.add_row(
+                str(i), icon,
+                f"[{done_style}]{t['title'][:50]}[/]",
+                f"[{pri_color}]{t['priority']}[/]",
+                t["status"],
+            )
+
+        stats = {"todo": 0, "in_progress": 0, "done": 0}
+        for t in tasks:
+            stats[t.get("status", "todo")] = stats.get(t.get("status", "todo"), 0) + 1
+
+        footer = (
+            f"[dim]○ todo: {stats['todo']}  "
+            f"◑ in_progress: {stats['in_progress']}  "
+            f"● done: {stats['done']}[/]"
+        )
+        console.print(Panel(
+            table,
+            title="[bold cyan]📋 Task Manager[/]",
+            subtitle=footer,
+            border_style="cyan",
+        ))
+        console.print(
+            "[dim]Commands: [yellow]add <title>[/]  "
+            "[yellow]done <#>[/]  [yellow]del <#>[/]  "
+            "[yellow]back[/] (return to chat)[/dim]"
+        )
+
+        try:
+            cmd = input("  tasks> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+
+        if not cmd or cmd == "back" or cmd == "q":
+            break
+        elif cmd.lower().startswith("add "):
+            title = cmd[4:].strip()
+            if title:
+                task = loop.run_until_complete(_add(title))
+                console.print(f"[green]✓[/] Added: [cyan]{task['id']}[/] — {task['title']}")
+        elif cmd.lower().startswith("done "):
+            try:
+                idx = int(cmd.split()[1]) - 1
+                if 0 <= idx < len(tasks):
+                    loop.run_until_complete(_complete(tasks[idx]["id"]))
+                    console.print(f"[green]✓[/] Completed: {tasks[idx]['title']}")
+            except (ValueError, IndexError):
+                console.print("[red]Invalid task number.[/]")
+        elif cmd.lower().startswith("del "):
+            try:
+                idx = int(cmd.split()[1]) - 1
+                if 0 <= idx < len(tasks):
+                    loop.run_until_complete(_delete(tasks[idx]["id"]))
+                    console.print(f"[yellow]Deleted: {tasks[idx]['title']}[/]")
+            except (ValueError, IndexError):
+                console.print("[red]Invalid task number.[/]")
+        else:
+            console.print("[dim]Unknown command. Use: add <title> | done <#> | del <#> | back[/]")
+
+
+def _show_dashboard(agent, config, session_start: float) -> None:
+    """Render a live terminal dashboard. Press Q to return."""
+    console.print("\n[dim]Live dashboard — press [bold]Q[/bold] + Enter to return to chat[/dim]\n")
+
+    async def _get_data():
+        mem_stats = await agent.memory.stats() if agent.memory else {}
+        usage = agent.model.usage.summary()
+        return mem_stats, usage
+
+    import threading
+    stop_event = threading.Event()
+    key_buf = []
+
+    def _wait_for_q():
+        try:
+            line = input()
+            if line.strip().lower() == "q":
+                stop_event.set()
+        except Exception:
+            stop_event.set()
+
+    t = threading.Thread(target=_wait_for_q, daemon=True)
+    t.start()
+
+    loop = asyncio.get_event_loop()
+    ticks = 0
+    try:
+        with Live(console=console, refresh_per_second=1, screen=False) as live:
+            while not stop_event.is_set():
+                mem_stats, usage = loop.run_until_complete(_get_data())
+                uptime_s = int(time.monotonic() - session_start)
+                uptime_str = f"{uptime_s // 3600:02d}:{(uptime_s % 3600) // 60:02d}:{uptime_s % 60:02d}"
+
+                # Build panels
+                model_table = Table(show_header=False, box=None, padding=(0, 2))
+                model_table.add_column("Key", style="bold cyan")
+                model_table.add_column("Value", style="bright_white")
+                model_table.add_row("Provider", config.model.provider)
+                model_table.add_row("Model", config.model.model)
+                model_table.add_row("Temperature", f"{agent.model.temperature:.2f}")
+                model_table.add_row("Max Tokens", str(agent.model.max_tokens))
+                model_table.add_row("Tools", str(len(agent.tools)))
+                model_panel = Panel(model_table, title="[bold cyan]🤖 Model[/]", border_style="cyan")
+
+                usage_table = Table(show_header=False, box=None, padding=(0, 2))
+                usage_table.add_column("Key", style="bold green")
+                usage_table.add_column("Value", style="bright_white")
+                usage_table.add_row("Total Requests", str(usage.get("total_requests", 0)))
+                usage_table.add_row("Input Tokens", str(usage.get("total_input_tokens", 0)))
+                usage_table.add_row("Output Tokens", str(usage.get("total_output_tokens", 0)))
+                usage_table.add_row("Total Tokens", str(usage.get("total_tokens", 0)))
+                usage_table.add_row("Cost (USD)", f"${usage.get('total_cost_usd', 0):.6f}")
+                usage_panel = Panel(usage_table, title="[bold green]📊 Usage[/]", border_style="green")
+
+                mem_table = Table(show_header=False, box=None, padding=(0, 2))
+                mem_table.add_column("Key", style="bold magenta")
+                mem_table.add_column("Value", style="bright_white")
+                mem_table.add_row("Conversations", str(mem_stats.get("conversations", 0)))
+                mem_table.add_row("Messages", str(mem_stats.get("messages", 0)))
+                mem_table.add_row("Stored Tokens", str(mem_stats.get("total_tokens", 0)))
+                mem_table.add_row("Memory", "enabled" if config.memory.enabled else "disabled")
+                mem_table.add_row("RAG", "enabled" if config.memory.rag_enabled else "disabled")
+                mem_panel = Panel(mem_table, title="[bold magenta]🧠 Memory[/]", border_style="magenta")
+
+                sys_table = Table(show_header=False, box=None, padding=(0, 2))
+                sys_table.add_column("Key", style="bold yellow")
+                sys_table.add_column("Value", style="bright_white")
+                sys_table.add_row("Uptime", uptime_str)
+                sys_table.add_row("Cortex Version", f"v{__version__}")
+                sys_table.add_row("Python", f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")
+                sys_table.add_row("Platform", sys.platform)
+                for mdl, cnt in list(usage.get("requests_by_model", {}).items())[:3]:
+                    sys_table.add_row(f"  {mdl.split('/')[-1]}", f"{cnt} calls")
+                sys_panel = Panel(sys_table, title="[bold yellow]⚙ System[/]", border_style="yellow")
+
+                layout = Table.grid(padding=1)
+                layout.add_column()
+                layout.add_column()
+                layout.add_row(model_panel, usage_panel)
+                layout.add_row(mem_panel,   sys_panel)
+
+                header = Panel(
+                    Align.center(
+                        f"[bold bright_cyan]CORTEX LIVE DASHBOARD[/]  "
+                        f"[dim]↻ {ticks}  {datetime.datetime.now().strftime('%H:%M:%S')}  |  Q + Enter to exit[/]"
+                    ),
+                    border_style="bright_cyan",
+                    padding=(0, 1),
+                )
+                live.update(Columns([Panel(layout, border_style="dim")]))
+                ticks += 1
+                time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    console.print("\n[dim]Back to chat.[/]\n")
+
+
+# ── Interactive chat session ──────────────────────────────────────────────────
+
+async def _run_chat_session(agent, config, task_manager=None):
     """The interactive terminal chat session."""
     try:
         from prompt_toolkit import PromptSession
         from prompt_toolkit.history import InMemoryHistory
         from prompt_toolkit.styles import Style
-        from prompt_toolkit.formatted_text import HTML
         pt_available = True
     except ImportError:
         pt_available = False
@@ -104,31 +431,32 @@ async def _run_chat_session(agent, config):
     total_in = 0
     total_out = 0
     model_label = f"{config.model.provider}/{config.model.model}"
+    benchmark_mode = False
+    session_start = time.monotonic()
+    last_user_message: str | None = None
 
     if pt_available:
-        style = Style.from_dict({
-            "prompt": "bold #00d7ff",
-        })
-        session: PromptSession = PromptSession(
-            history=InMemoryHistory(),
-            style=style,
-        )
+        style = Style.from_dict({"prompt": "bold #00d7ff"})
+        session = PromptSession(history=InMemoryHistory(), style=style)
 
     while True:
-        # Prompt
+        # ── Prompt input ───────────────────────────────────────────────────
         try:
             if pt_available:
                 try:
-                    status = _status_bar(conversation_id or "", model_label, total_in, total_out)
+                    status = _status_bar(conversation_id or "", model_label,
+                                         agent.model.temperature, total_in, total_out,
+                                         benchmark_mode)
                     console.print(status)
                     user_input = await asyncio.get_event_loop().run_in_executor(
-                        None,
-                        lambda: session.prompt("  ❯ ")
+                        None, lambda: session.prompt("  ❯ ")
                     )
                 except (EOFError, KeyboardInterrupt):
                     break
             else:
-                console.print(_status_bar(conversation_id or "", model_label, total_in, total_out))
+                console.print(_status_bar(conversation_id or "", model_label,
+                                           agent.model.temperature, total_in, total_out,
+                                           benchmark_mode))
                 try:
                     user_input = input("  ❯ ")
                 except (EOFError, KeyboardInterrupt):
@@ -140,38 +468,119 @@ async def _run_chat_session(agent, config):
         if not user_input:
             continue
 
-        # ── Slash command handlers ──────────────────────────────────────────
+        # ══ Slash command handlers ══════════════════════════════════════════
+
+        # ── Exit ────────────────────────────────────────────────────────────
         if user_input in ("/exit", "/quit"):
             console.print("\n[bold cyan]Goodbye![/]\n")
             break
 
+        # ── New conversation ─────────────────────────────────────────────────
         elif user_input == "/new":
             conversation_id = None
             total_in = 0
             total_out = 0
+            last_user_message = None
             console.print("[green]✓[/] Started a new conversation.\n")
             continue
 
+        # ── Clear screen ─────────────────────────────────────────────────────
         elif user_input == "/clear":
             console.clear()
             _print_banner()
             continue
 
+        # ── Help ─────────────────────────────────────────────────────────────
         elif user_input == "/help":
             _show_chat_help()
             continue
 
-        elif user_input == "/model":
-            table = Table(show_header=False, box=None, padding=(0, 2))
-            table.add_column("Key", style="bold cyan")
-            table.add_column("Value", style="white")
-            table.add_row("Provider", config.model.provider)
-            table.add_row("Model", config.model.model)
-            table.add_row("Temperature", str(config.model.temperature))
-            table.add_row("Max Tokens", str(config.model.max_tokens))
-            console.print(Panel(table, title="[bold cyan]Model Info[/]", border_style="cyan"))
+        # ── Model info / switch ───────────────────────────────────────────────
+        elif user_input.startswith("/model"):
+            parts = user_input.split(None, 1)
+            if len(parts) == 1:
+                # Just show current model
+                table = Table(show_header=False, box=None, padding=(0, 2))
+                table.add_column("Key", style="bold cyan")
+                table.add_column("Value", style="white")
+                table.add_row("Provider", config.model.provider)
+                table.add_row("Model", config.model.model)
+                table.add_row("Temperature", f"{agent.model.temperature:.2f}")
+                table.add_row("Max Tokens", str(agent.model.max_tokens))
+                console.print(Panel(table, title="[bold cyan]Model Info[/]", border_style="cyan"))
+                # Show quick-pick list
+                console.print("[dim]Quick-switch: /model groq/llama-3.3-70b-versatile  |  /model groq/llama-3.1-8b-instant  |  /model openai/gpt-4o[/]")
+            else:
+                spec = parts[1].strip()
+                if "/" in spec:
+                    provider, mdl = spec.split("/", 1)
+                    from cortex.agent.models import ModelAdapter
+                    # Hot-swap the underlying model adapter properties
+                    agent.model.provider = provider
+                    agent.model.model = mdl
+                    config.model.provider = provider
+                    config.model.model = mdl
+                    model_label = f"{provider}/{mdl}"
+                    console.print(f"[green]✓[/] Switched to [bold cyan]{model_label}[/]\n")
+                else:
+                    agent.model.model = spec
+                    config.model.model = spec
+                    model_label = f"{config.model.provider}/{spec}"
+                    console.print(f"[green]✓[/] Switched model to [bold cyan]{spec}[/]\n")
             continue
 
+        # ── Temperature tuner ─────────────────────────────────────────────────
+        elif user_input.startswith("/temp"):
+            parts = user_input.split(None, 1)
+            if len(parts) < 2:
+                console.print(f"[cyan]Current temperature:[/] {agent.model.temperature:.2f}  (range: 0.0 – 2.0)")
+                console.print("[dim]Usage: /temp 0.3[/]")
+            else:
+                try:
+                    val = float(parts[1])
+                    agent.set_temperature(val)
+                    bar_len = int(agent.model.temperature / 2.0 * 20)
+                    bar = "█" * bar_len + "░" * (20 - bar_len)
+                    console.print(f"[green]✓[/] Temperature set to [bold yellow]{agent.model.temperature:.2f}[/]  [{bar}]")
+                except ValueError:
+                    console.print("[red]Invalid value. Example: /temp 0.5[/]")
+            continue
+
+        # ── Persona switcher ──────────────────────────────────────────────────
+        elif user_input.startswith("/persona"):
+            parts = user_input.split(None, 1)
+            if len(parts) < 2:
+                table = Table(show_header=True, header_style="bold cyan", box=None, padding=(0, 2))
+                table.add_column("Name", style="bold yellow", width=12)
+                table.add_column("Description", style="dim")
+                for name, text in PERSONAS.items():
+                    table.add_row(name, text[:70] + "...")
+                console.print(Panel(table, title="[bold cyan]Personas[/]", border_style="cyan"))
+                console.print("[dim]Usage: /persona code  or  /persona \"You are...[/dim]\"")
+            else:
+                spec = parts[1].strip().strip('"')
+                if spec in PERSONAS:
+                    agent.set_persona(PERSONAS[spec])
+                    console.print(f"[green]✓[/] Persona switched to [bold yellow]{spec}[/]")
+                else:
+                    agent.set_persona(spec)
+                    console.print(f"[green]✓[/] Custom persona set: [dim]{spec[:60]}...[/]")
+            continue
+
+        # ── Benchmark toggle ──────────────────────────────────────────────────
+        elif user_input.startswith("/benchmark"):
+            parts = user_input.split(None, 1)
+            if len(parts) > 1 and parts[1].strip().lower() in ("off", "0", "false"):
+                benchmark_mode = False
+            elif len(parts) > 1 and parts[1].strip().lower() in ("on", "1", "true"):
+                benchmark_mode = True
+            else:
+                benchmark_mode = not benchmark_mode
+            state = "[bold green]ON[/]" if benchmark_mode else "[dim]OFF[/]"
+            console.print(f"[cyan]Benchmark mode:[/] {state}\n")
+            continue
+
+        # ── Tools list ────────────────────────────────────────────────────────
         elif user_input == "/tools":
             if agent.tools:
                 table = Table(show_header=True, header_style="bold cyan", box=None, padding=(0, 2))
@@ -179,25 +588,56 @@ async def _run_chat_session(agent, config):
                 table.add_column("Description", style="dim white")
                 for name, tool in agent.tools.items():
                     table.add_row(name, tool.description[:80])
-                console.print(Panel(table, title="[bold cyan]Available Tools[/]", border_style="cyan"))
+                console.print(Panel(table, title=f"[bold cyan]Available Tools ({len(agent.tools)})[/]", border_style="cyan"))
             else:
                 console.print("[dim]No tools registered.[/]")
             continue
 
+        # ── Tool direct invocation ────────────────────────────────────────────
+        elif user_input.startswith(("/pip", "/shell", "/cmd")):
+            cmd_type = user_input.split()[0]
+            cmd_args = user_input[len(cmd_type):].strip()
+            
+            if cmd_type == "/pip":
+                if cmd_args.startswith("install "):
+                    pkg = cmd_args[8:].strip()
+                    console.print(f"[dim]Installing package:[/] {pkg}")
+                    res = await agent.tools["pip_install"].execute(package=pkg)
+                elif not cmd_args or cmd_args == "list":
+                    console.print("[dim]Listing packages...[/]")
+                    res = await agent.tools["pip_list"].execute()
+                else: 
+                    res = f"Error: Command {cmd_args} not supported natively by the pip agent tools."
+            else:
+                if not cmd_args:
+                    console.print(f"[dim]Usage: {cmd_type} <command>[/]")
+                    continue
+                console.print(f"[dim]Executing:[/] {cmd_args}")
+                res = await agent.tools["shell_exec"].execute(cmd=cmd_args)
+            
+            console.print(Panel(str(res), title=f"[bold cyan]{cmd_type} result[/]", border_style="cyan"))
+            continue
+
+        # ── Stats ─────────────────────────────────────────────────────────────
         elif user_input == "/stats":
+            usage = agent.model.usage.summary()
             table = Table(show_header=False, box=None, padding=(0, 2))
             table.add_column("Key", style="bold cyan")
             table.add_column("Value", style="bold green")
-            table.add_row("Session Input Tokens", str(total_in))
+            table.add_row("Session Input Tokens",  str(total_in))
             table.add_row("Session Output Tokens", str(total_out))
-            table.add_row("Session Total Tokens", str(total_in + total_out))
+            table.add_row("Session Total Tokens",  str(total_in + total_out))
             table.add_row("Conversation ID", conversation_id or "none")
-            usage = agent.model.usage.summary()
             table.add_row("Total Requests", str(usage["total_requests"]))
+            table.add_row("All-time In Tokens",    str(usage["total_input_tokens"]))
+            table.add_row("All-time Out Tokens",   str(usage["total_output_tokens"]))
             table.add_row("Total Cost (USD)", f"${usage['total_cost_usd']:.6f}")
+            for mdl, cnt in usage.get("requests_by_model", {}).items():
+                table.add_row(f"  {mdl}", f"{cnt} calls")
             console.print(Panel(table, title="[bold cyan]Session Stats[/]", border_style="cyan"))
             continue
 
+        # ── History ───────────────────────────────────────────────────────────
         elif user_input == "/history":
             if not agent.memory or not conversation_id:
                 console.print("[dim]No history available for this conversation.[/]")
@@ -215,17 +655,81 @@ async def _run_chat_session(agent, config):
                 ))
             continue
 
-        # ── AI Response with streaming ──────────────────────────────────────
+        # ── Conversation browser ──────────────────────────────────────────────
+        elif user_input == "/convs":
+            selected = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: _show_convs(agent)
+            )
+            if selected:
+                conversation_id = selected
+            continue
+
+        # ── Export ────────────────────────────────────────────────────────────
+        elif user_input == "/export":
+            await asyncio.get_event_loop().run_in_executor(
+                None, lambda: _export_conversation(agent, conversation_id)
+            )
+            continue
+
+        # ── Retry / regenerate ────────────────────────────────────────────────
+        elif user_input == "/retry":
+            if not last_user_message:
+                console.print("[yellow]Nothing to retry yet.[/]")
+                continue
+            console.print(f"[dim]Retrying:[/] [italic]{last_user_message[:60]}[/]\n")
+            user_input = last_user_message
+            # Fall through to AI response block
+
+        # ── File analysis ─────────────────────────────────────────────────────
+        elif user_input.startswith("/file"):
+            parts = user_input.split(None, 1)
+            if len(parts) < 2:
+                console.print("[dim]Usage: /file <path>  — attaches a file for the next message[/]")
+                continue
+            file_path = Path(parts[1].strip().strip('"'))
+            if not file_path.exists():
+                console.print(f"[red]File not found: {file_path}[/]")
+                continue
+            try:
+                content = file_path.read_text(encoding="utf-8", errors="replace")
+                if len(content) > 6000:
+                    content = content[:6000] + "\n... [truncated]"
+                console.print(f"[green]✓[/] Loaded [bold]{file_path.name}[/] ({len(content)} chars)")
+                try:
+                    follow_up = input("  What would you like to ask about this file? ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    continue
+                if not follow_up:
+                    follow_up = "Please summarize this file."
+                user_input = f"```{file_path.suffix.lstrip('.') or 'text'}\n{content}\n```\n\n{follow_up}"
+            except Exception as e:
+                console.print(f"[red]Error reading file: {e}[/]")
+                continue
+            # Fall through to AI response block
+
+        # ── Task manager TUI ──────────────────────────────────────────────────
+        elif user_input in ("/tasks", "/todo"):
+            await asyncio.get_event_loop().run_in_executor(
+                None, lambda: _show_tasks_tui(task_manager)
+            )
+            continue
+
+        # ── Live dashboard ────────────────────────────────────────────────────
+        elif user_input == "/dashboard":
+            await asyncio.get_event_loop().run_in_executor(
+                None, lambda: _show_dashboard(agent, config, session_start)
+            )
+            continue
+
+        # ══ AI Response ══════════════════════════════════════════════════════
+        last_user_message = user_input
         console.print()
 
-        # Animated thinking spinner
         full_response = ""
-        start_time = time.monotonic()
+        t0 = time.monotonic()
+        ttft: float | None = None
+        tool_calls_made: list[str] = []
 
-        response_text = Text()
-        spinner_done = False
-
-        # Stream response with live display
         try:
             with Live(
                 Panel(
@@ -237,25 +741,26 @@ async def _run_chat_session(agent, config):
                 refresh_per_second=20,
                 transient=True,
             ) as live:
-                # Collect streaming response
                 first_token = True
                 async for chunk in agent.chat_stream(user_input, conversation_id):
                     if chunk["type"] == "token":
                         tok = chunk["content"]
                         full_response += tok
                         if first_token:
+                            ttft = time.monotonic() - t0
                             live.stop()
                             first_token = False
                         conversation_id = chunk.get("conversation_id") or conversation_id
                     elif chunk["type"] == "tool_use":
                         tool_name = chunk.get("name", "unknown")
-                        console.print(f"\n[bold magenta]Using tool:[/] [yellow]{tool_name}[/]")
+                        tool_calls_made.append(tool_name)
+                        console.print(f"\n  [bold magenta]⚙ Tool:[/] [yellow]{tool_name}[/]")
                     elif chunk["type"] == "done":
                         conversation_id = chunk.get("conversation_id") or conversation_id
-                        latency = chunk.get("latency_ms", 0)
 
-            # Render the final response
-            elapsed = round((time.monotonic() - start_time) * 1000)
+            elapsed = round((time.monotonic() - t0) * 1000)
+
+            # Render response
             console.print(Panel(
                 Markdown(full_response) if full_response else "[dim](no response)[/]",
                 title="[bold cyan]Cortex[/bold cyan]",
@@ -263,14 +768,20 @@ async def _run_chat_session(agent, config):
                 padding=(1, 2),
             ))
 
-            # Compact footer with timing
-            token_count = len(full_response.split())  # rough estimate
-            console.print(
-                f"  [dim]{elapsed}ms  ~{token_count} words[/dim]\n"
-            )
+            # Benchmark footer
+            word_count = len(full_response.split())
+            if benchmark_mode:
+                ttft_str = f"{ttft*1000:.0f}ms TTFT  |  " if ttft else ""
+                tools_str = f"  |  tools: {', '.join(tool_calls_made)}" if tool_calls_made else ""
+                tps = round(word_count / ((time.monotonic() - t0) or 1), 1)
+                console.print(
+                    f"  [dim]{ttft_str}{elapsed}ms total  |  ~{word_count} words  |  "
+                    f"~{tps} words/s{tools_str}[/dim]\n"
+                )
+            else:
+                console.print(f"  [dim]{elapsed}ms  ~{word_count} words[/dim]\n")
 
-            # Update totals (actual token counts updated on done)
-            total_out += token_count
+            total_out += word_count
 
         except KeyboardInterrupt:
             console.print("\n[yellow]Interrupted.[/]\n")
@@ -279,6 +790,8 @@ async def _run_chat_session(agent, config):
             console.print(f"\n[red]Error: {e}[/]\n")
             continue
 
+
+# ── CLI Commands ──────────────────────────────────────────────────────────────
 
 @click.group(invoke_without_command=True)
 @click.pass_context
@@ -327,12 +840,13 @@ def chat(config, model, stream):
     from cortex.config import load_config
     from cortex.agent.runtime import AgentRuntime
     from cortex.tools.system import get_system_tools
+    from cortex.tools.web_search import get_web_tools
+    from cortex.tools.tasks import TaskManager
 
     _print_banner()
 
     cfg = load_config(config)
 
-    # Apply model override
     if model:
         if "/" in model:
             provider, mdl = model.split("/", 1)
@@ -344,31 +858,60 @@ def chat(config, model, stream):
     console.print(Panel(
         f"[bold]Provider:[/] [cyan]{cfg.model.provider}[/]  "
         f"[bold]Model:[/] [cyan]{cfg.model.model}[/]  "
-        f"[bold]Memory:[/] [{'green' if cfg.memory.enabled else 'yellow'}]{'on' if cfg.memory.enabled else 'off'}[/]",
+        f"[bold]Temp:[/] [yellow]{cfg.model.temperature}[/]  "
+        f"[bold]Memory:[/] [{'green' if cfg.memory.enabled else 'yellow'}]"
+        f"{'on' if cfg.memory.enabled else 'off'}[/]",
         title="[bold cyan]Starting Cortex Chat[/]",
         border_style="cyan",
         padding=(0, 2),
     ))
-    console.print("[dim]  Tip: Use /help to see available commands[/dim]\n")
+    console.print("[dim]  Tip: Use /help to see all available commands[/dim]\n")
 
-    # Animated sparkle loading
     with console.status("[bold cyan]Initializing agent...[/]", spinner="dots2"):
         async def _boot():
             agent = AgentRuntime(cfg)
             await agent.start()
-            for tool in get_system_tools():
+            for tool in get_system_tools() + get_web_tools():
                 agent.register_tool(tool)
-            return agent
+            # Task manager for the /tasks TUI
+            task_manager = None
+            if cfg.tasks.enabled:
+                task_manager = TaskManager(cfg.tasks.db_path)
+                await task_manager.init()
+                from cortex.agent.tools import Tool
+                agent.register_tool(Tool(
+                    name="add_task",
+                    description="Add a new task to the user's todo list.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string"},
+                            "priority": {"type": "string", "enum": ["low", "medium", "high"]},
+                        },
+                        "required": ["title"],
+                    },
+                    func=task_manager.add,
+                ))
+            return agent, task_manager
 
-        agent = asyncio.run(_boot())
+        agent, task_manager = asyncio.run(_boot())
 
-    console.print("[bold green]✓[/] Agent ready!\n")
+    persona_info = next(
+        (n for n, t in PERSONAS.items() if t == agent.persona), "default"
+    )
+    console.print(
+        f"[bold green]✓[/] Agent ready!  "
+        f"[dim]{len(agent.tools)} tools registered  |  persona: {persona_info}[/]\n"
+    )
 
-    # Run the interactive session
     try:
-        asyncio.run(_run_chat_session(agent, cfg))
+        asyncio.run(_run_chat_session(agent, cfg, task_manager))
     finally:
-        asyncio.run(agent.stop())
+        async def _shutdown():
+            await agent.stop()
+            if task_manager:
+                await task_manager.close()
+        asyncio.run(_shutdown())
 
 
 @main.command()
@@ -400,7 +943,6 @@ def doctor(config):
 
     checks = []
 
-    # Config check
     try:
         cfg = load_config(config)
         checks.append(("Config file", "[OK]", f"Loaded from {config or DEFAULT_CONFIG_FILE}"))
@@ -408,31 +950,25 @@ def doctor(config):
         checks.append(("Config file", "[FAIL]", str(e)))
         cfg = None
 
-    # Python version
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     ok = sys.version_info >= (3, 10)
     checks.append(("Python version", "[OK]" if ok else "[FAIL]", f"{py_ver} {'(ok)' if ok else '(need ≥3.10)'}"))
 
-    # API keys
     if cfg:
         has_key = bool(cfg.model.api_key)
         checks.append(("API key", "[OK]" if has_key else "[WARN]",
                        "Set" if has_key else "Not set — set OPENAI_API_KEY / ANTHROPIC_API_KEY / GROQ_API_KEY"))
-        # Groq specific
         groq_key = os.environ.get("GROQ_API_KEY", "")
         checks.append(("GROQ_API_KEY", "[OK]" if groq_key else "[ ]",
                        "Set" if groq_key else "Not set (optional — needed for groq provider)"))
 
-    # Model
     if cfg:
         checks.append(("Model", "[INFO]", f"{cfg.model.provider}/{cfg.model.model}"))
 
-    # Memory
     if cfg:
         checks.append(("Memory", "[OK]" if cfg.memory.enabled else "[WARN]",
                        f"{'Enabled' if cfg.memory.enabled else 'Disabled'} — {cfg.memory.db_path}"))
 
-    # Core dependencies
     deps = {
         "fastapi":    "fastapi",
         "uvicorn":   "uvicorn",
@@ -441,6 +977,7 @@ def doctor(config):
         "aiosqlite": "aiosqlite",
         "rich":      "rich",
         "click":     "click",
+        "httpx":     "httpx",
     }
     for name, module in deps.items():
         try:
@@ -449,7 +986,6 @@ def doctor(config):
         except ImportError:
             checks.append((f"Package: {name}", "[FAIL]", "Not installed"))
 
-    # Optional deps
     opt_deps = {
         "groq":             "groq",
         "prompt-toolkit":   "prompt_toolkit",
@@ -463,7 +999,6 @@ def doctor(config):
         except ImportError:
             checks.append((f"Optional: {name}", "[ ]", "Not installed (optional)"))
 
-    # Render table
     table = Table(show_header=True, header_style="bold cyan")
     table.add_column("Check", style="white")
     table.add_column("Status", width=6, justify="center")
